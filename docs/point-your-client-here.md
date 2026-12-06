@@ -1,4 +1,4 @@
-Last verified 2026-10-18. Source of truth for the mechanics: `cn-llmrouter` (the router, `config.yaml` is the catalogue), the dotfiles bundle `llm.client` (the clients), `localllm.server` + gear `localllm` (the local servers), and the host rows in `homelab/architecture.md`. This page replaces "Local LLMs across the homelab — where to point your client".
+Last verified 2026-12-05. Source of truth for the mechanics: `cn-llmrouter` (the router, `config.yaml` is the catalogue), the dotfiles bundle `llm.client` (the clients), `localllm.server` + gear `localllm` (the local servers), and the host rows in `homelab/architecture.md`. This page replaces "Local LLMs across the homelab — where to point your client".
 
 ## One address
 
