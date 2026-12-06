@@ -79,6 +79,11 @@ override-tensor=per_layer_token_embd=CPU`) + `mmproj-BF16.gguf`, MTP with
 `qwen4-35b-a3b-think` (`reasoning-effort=low`, temp 1.0 / top-p 0.95 / top-k 20)
 behind `qwen4-klaus` / `qwen4-klaus-think`; Qwen4 needs llama.cpp b12969+, so
 gear's Metal pin moved to b13032 the same day.
+Measured on klaus 2026-12-06 (direct, short prompts): cold load 15 s, ~86 tok/s
+generation with ~70 % MTP acceptance, 22 GB resident (wired memory ~26 of 36 GB,
+so ctx stays 65536 — 131072 would add only ~0.7 GB of KV thanks to the 10
+full-attention layers, left for later), a Claude Code `-p` turn ~33 s vs ~150 s
+on Qwen3.8; regression on the new build: Qwen3.8 and Inkling still answer.
 They are pinned on the Wi-Fi VLAN by pfSense static mappings (cn-home
 `LAN_STATIC_MAPPINGS`): klaus `10.2.0.31`, minerva `10.2.0.32`, travelblock
 `10.2.0.33` (`klaus.lan` etc. in Technitium). The router addresses them by IP

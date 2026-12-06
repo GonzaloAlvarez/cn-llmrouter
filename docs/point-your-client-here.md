@@ -42,7 +42,7 @@ All three run gear `localllm` in llama-server **router mode** with the same two 
 | Server | Address | Model | Speed | Availability |
 |---|---|---|---|---|
 | **minerva** (Mac, M4 Pro 48 GB) | `minerva.lan` = `10.2.0.32` (pfSense static lease); no tailnet | Qwen3.8-27B UD-Q6_K, ctx 32768; + Inkling 2 Mini Unbound v2-Q4_K_M (third alias) | ≈10 tok/s, ≈120 tok/s prompt | on demand: `tmux new -s llm 'localllm serve'`; usually left serving |
-| **klaus** (MacBook, M4 Max) | `klaus.lan` = `10.2.0.31`; tailnet 100.64.0.37 when `ts up` | Qwen3.8-27B UD-Q6_K, ctx 65536, MTP; + Inkling 2 Mini IQ4_NL (third alias); + Qwen4-35B-A3B UD-IQ4_XS code/think (fourth/fifth, since 2026-12-06) | ≈14 tok/s warm, ≈160 tok/s prompt | on demand; a closed lid sleeps |
+| **klaus** (MacBook, M4 Max) | `klaus.lan` = `10.2.0.31`; tailnet 100.64.0.37 when `ts up` | Qwen3.8-27B UD-Q6_K, ctx 65536, MTP; + Inkling 2 Mini IQ4_NL (third alias); + Qwen4-35B-A3B UD-IQ4_XS code/think (fourth/fifth, since 2026-12-06) | ≈14 tok/s warm, ≈160 tok/s prompt (Qwen3.8); ≈86 tok/s, 15 s cold load (Qwen4) | on demand; a closed lid sleeps |
 | **travelblock** (Minisforum EM780, Debian 13) | `travelblock.lan` = `10.2.0.33`; `travelblock.local` (mDNS); tailnet 100.64.0.44 (`tag:svc`) | Qwen3.8-27B UD-Q3_K_XL, ctx 32768, MTP both aliases | ≈9 tok/s, ≈55 tok/s prompt | automatic from power-on (`systemd --user` + linger); unloads after 30 idle min |
 
 The router addresses the boxes by these pinned addresses (a Tailscale sidecar netns cannot resolve `.lan`). klaus and minerva use macOS *private Wi-Fi addresses*: they must stay **Fixed** for the home SSID or the static lease stops matching — if a box gets a different address, re-map it in `cn-home` `LAN_STATIC_MAPPINGS` and the router's `.env`.
