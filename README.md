@@ -83,11 +83,18 @@ Measured on klaus 2026-12-06 (direct, short prompts): cold load 15 s, ~86 tok/s
 generation with ~70 % MTP acceptance, 22 GB resident at a 64k context, a Claude
 Code `-p` turn ~33 s vs ~150 s on Qwen3.8; regression on the new build: Qwen3.8
 and Inkling still answer. The same day the Qwen4 aliases moved to a **500k
-context** (`ctx-size=500000` per alias; KV ≈ 5.4 GB at q8_0 because only 10 of
-the 40 layers use full attention) behind a raised Metal ceiling — gear localllm
-1.6.1's `WIRED_LIMIT_MB` (`sysctl iogpu.wired_limit_mb`, re-applied by every
-`serve`), since macOS's default ~75 % of RAM could not hold weights + KV. The
-router rows carry `ctx-500k` (491520 in / 8192 out); Qwen3.8 and Inkling stay at 64k.
+context** (`ctx-size=500000` per alias) behind a raised Metal ceiling — gear
+localllm 1.6.1's `WIRED_LIMIT_MB=31744` (`sysctl iogpu.wired_limit_mb`,
+re-applied by every `serve`; macOS's default ~75 % of RAM could not hold weights
++ KV). Measured: at 500k the q8_0/q8_0 KV still failed every request with a
+Metal "Compute error" (wired 33.6 GB against the 31744 MB cap), so the Qwen4
+aliases run **K q8_0 / V q4_0** (`cache-type-v=q4_0` per alias; Qwen3.8 and
+Inkling keep q8/q8 at 64k) — a 103,541-token prompt then answers in ~8 min
+(~220 tok/s prompt processing, generation unchanged); wired sits at ~33.7 GB
+with ~1 GB free, so keep Docker Desktop and other memory hogs off klaus while
+it serves. The router rows carry `ctx-500k` (491520 in / 8192 out). Claude Code
+still assumes 200k for unrecognized ids (`CLAUDE_CODE_MAX_CONTEXT_TOKENS` in
+`llm.client`), so it compacts at ~200k — raise that variable to use the whole window.
 They are pinned on the Wi-Fi VLAN by pfSense static mappings (cn-home
 `LAN_STATIC_MAPPINGS`): klaus `10.2.0.31`, minerva `10.2.0.32`, travelblock
 `10.2.0.33` (`klaus.lan` etc. in Technitium). The router addresses them by IP

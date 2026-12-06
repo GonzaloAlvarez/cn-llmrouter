@@ -113,8 +113,11 @@ x-ctx-32k: &ctx-32k
 x-ctx-64k: &ctx-64k
   max_input_tokens: 65536
   max_output_tokens: 8192
-# klaus's Qwen4 aliases run ctx-size 500000 (KV ≈ 5.4 GB at q8_0 — Qwen4 has
-# full attention on 10 of 40 layers only) behind a raised iogpu.wired_limit_mb.
+# klaus's Qwen4 aliases run ctx-size 500000 (K cache q8_0, V cache q4_0; the
+# q8/q8 pair did not fit beside the 20.5 GB weights even with the Metal ceiling
+# raised to 31744 MB — see cn-llmrouter README) behind gear localllm's
+# WIRED_LIMIT_MB. Long prompts process at ~220 tok/s; the KV prefix cache keeps
+# incremental Claude Code turns cheap as long as the slot is not swapped.
 x-ctx-500k: &ctx-500k
   max_input_tokens: 491520
   max_output_tokens: 8192
