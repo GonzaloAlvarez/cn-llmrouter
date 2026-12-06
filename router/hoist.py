@@ -37,7 +37,12 @@ except ImportError:  # unit tests outside the litellm image
     class CustomLogger:  # type: ignore[no-redef]
         pass
 
-log = logging.getLogger("litellm")
+try:
+    # the proxy routes this logger to stdout at LITELLM_LOG level; a bare
+    # logging.getLogger("litellm") INFO line never shows up in `docker logs`
+    from litellm._logging import verbose_proxy_logger as log
+except ImportError:  # unit tests outside the litellm image
+    log = logging.getLogger("litellm")
 
 STRAY_ROLES = ("system", "developer")
 HOIST_CALL_TYPES = ("anthropic_messages", "aanthropic_messages")
