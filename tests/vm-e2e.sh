@@ -92,6 +92,15 @@ for m in "$FAST_BOX" qwen-local claude-haiku gpt-5.5; do
     bad "/v1/chat/completions $m: $(head -c 200 <<<"$R")"
   fi
 done
+# Claude Code puts a role:"system" entry INSIDE messages (unrecognized model
+# ids); the Qwen template rejects it unless router/hoist.py folds it into `system`
+MC="$(curl -s --max-time 300 -o "$TMP/mc.json" -w '%{http_code}' "$URL/v1/messages" -H 'content-type: application/json' -H 'anthropic-version: 2023-06-01' \
+  -d "{\"model\":\"$FAST_BOX\",\"max_tokens\":32,\"system\":[{\"type\":\"text\",\"text\":\"You are terse.\"}],\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"Reply with exactly the text ROUTER-OK and nothing else.\"}]},{\"role\":\"system\",\"content\":[{\"type\":\"text\",\"text\":\"# Environment\\nPlatform: linux\"}]}]}")"
+if [ "$MC" = 200 ] && jq -r '[.content[]? | select(.type=="text") | .text] | join("")' "$TMP/mc.json" 2>/dev/null | grep -q 'ROUTER-OK'; then
+  ok "/v1/messages with a mid-conversation system message → $FAST_BOX (hoisted by router/hoist.py)"
+else
+  bad "/v1/messages mid-conversation system → $FAST_BOX http=$MC: $(head -c 200 "$TMP/mc.json" 2>/dev/null)"
+fi
 # a sleeping box must fail fast (tcp_syn_retries=3 in the sidecar), not hang
 S=$(date +%s); R="$(chat "$SLEEPY_BOX" 60)"; D=$(( $(date +%s) - S ))
 if grep -q 'ROUTER-OK' <<<"$R"; then note "$SLEEPY_BOX answered in ${D}s (box is up — fast-fail check skipped)";

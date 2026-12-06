@@ -112,6 +112,8 @@ docker logs -f cn-llmrouter-litellm-1
 curl -s http://127.0.0.1:4000/v1/models | jq -r '.data[].id'
 # catalogue change: edit config.yaml, commit, then (single-file bind mount → recreate)
 git pull && docker compose up -d --force-recreate --no-deps litellm
+# hook/plugin change (router/*.py, loaded at startup): same recreate; unit tests first:
+python3 -m unittest tests/test_hoist.py
 # secret rotation: kauket add … --force on the Mac, then here
 rm .env && kauket get kaiser.cn_llmrouter_env && docker compose up -d --force-recreate
 ```
@@ -147,6 +149,20 @@ serving (`E2E_FAST_BOX`), klaus is not (`E2E_SLEEPY_BOX`).
   `qwen-<box>` rows fail on purpose. If the box's address
   changed, the pfSense static mapping did not apply (macOS *Private Wi-Fi
   Address* must stay **Fixed** for the home SSID; re-map on MAC change).
+- **A `qwen-*`/`inkling-*` row answers 429 "All deployments for selected model are in
+  cooldown" right after a Claude Code request, although the box is up**: look
+  for the 500 that preceded it (`docker logs cn-llmrouter-litellm-1 | grep -a Jinja`
+  or the box's llama-server log): `Jinja Exception: System message must be at the
+  beginning`. Claude Code puts a `role: "system"` entry *inside* `messages` for
+  every model id it does not recognize (gateway compatibility guide,
+  "Mid-conversation system messages"; cloud backends accept it, the Qwen3.8
+  template does not), llama-server returns 500 instead of 400, so Claude Code's
+  own retry never fires and `allowed_fails: 1` cools the healthy box for 120 s.
+  `router/hoist.py` folds those entries into `system` before routing (since
+  2026-12-05); if the bullet applies again, check `callbacks` in `config.yaml`
+  still lists `router.hoist.handler` and that the startup log shows no import
+  error for it. Client-side alternative, per row: a `modelOverrides` entry
+  mapping a pre-Opus-4.8 id to the alias (`behavesAs` does not stop it).
 - **`TRAEFIK DEFAULT CERT` on the LAN name**: step-ca HTTP-01 failed → the
   pfSense Host Override or the Technitium record is missing (`cn-home/deploy`,
   `cn-dnsdhcpd/seed-dns.sh`).

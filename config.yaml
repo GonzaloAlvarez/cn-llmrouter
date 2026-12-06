@@ -377,7 +377,11 @@ router_settings:
     - qwen-think: [deepseek-flash]
 
 litellm_settings:
-  callbacks: ["prometheus"]                 # /metrics for the VPS Prometheus (job llmrouter)
+  # prometheus: /metrics for the VPS Prometheus (job llmrouter).
+  # router.hoist.handler: /v1/messages pre-call hook that folds Claude Code's
+  # mid-conversation role:"system" entries into `system` for the llama-server
+  # rows (Qwen3.8's template rejects them → 500 → cooldown → 429); see router/.
+  callbacks: ["prometheus", "router.hoist.handler"]
   drop_params: true                         # clients send provider-specific knobs; never 400 on them
   request_timeout: 900
   set_verbose: false
