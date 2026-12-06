@@ -63,6 +63,29 @@ x-inkling-minerva-lan: &inkling-minerva-lan
   model: openai/inkling-2-mini-unbound
   api_base: os.environ/QWEN_MINERVA_BASE
 
+# Qwen4-35B-A3B (Alibaba, 2026-12-04, Apache-2.0): 35B MoE / 3B active, vision
+# + tools, 1M native context, MTP head. klaus serves Unsloth's UD-IQ4_XS cut as
+# its fourth and fifth aliases (reasoning off / reasoning-effort low; the Qwen4
+# template accepts off|low|high|xhigh — a request asking for `medium` gets a
+# clean 400 from llama-server). Same single-resident llama-server as the
+# Qwen3.8 pair and Inkling, so picking it swaps the resident model out.
+x-qwen4-klaus-lan-code: &qwen4-klaus-lan-code
+  <<: *qwen-common
+  model: openai/qwen4-35b-a3b-code
+  api_base: os.environ/QWEN_KLAUS_BASE
+x-qwen4-klaus-lan-think: &qwen4-klaus-lan-think
+  <<: *qwen-common
+  model: openai/qwen4-35b-a3b-think
+  api_base: os.environ/QWEN_KLAUS_BASE
+x-qwen4-klaus-ts-code: &qwen4-klaus-ts-code
+  <<: *qwen-common
+  model: openai/qwen4-35b-a3b-code
+  api_base: os.environ/QWEN_KLAUS_TS_BASE
+x-qwen4-klaus-ts-think: &qwen4-klaus-ts-think
+  <<: *qwen-common
+  model: openai/qwen4-35b-a3b-think
+  api_base: os.environ/QWEN_KLAUS_TS_BASE
+
 x-qwen-travelblock-lan-code: &qwen-travelblock-lan-code
   <<: *qwen-common
   model: openai/qwen3.8-27b-code
@@ -234,6 +257,22 @@ model_list:
     litellm_params: { <<: *inkling-minerva-lan, order: 1 }
     model_info: { <<: *ctx-32k, supports_vision: true, supports_function_calling: true }
 
+  # Qwen4-35B-A3B on klaus (fourth/fifth alias of the same llama-server; one
+  # model resident at a time). Per-box rows only — not in the pools or `auto`
+  # until it has been compared against Qwen3.8 (decision 2026-12-06).
+  - model_name: qwen4-klaus
+    litellm_params: { <<: *qwen4-klaus-lan-code, order: 1 }
+    model_info: { <<: *ctx-64k, supports_vision: true, supports_function_calling: true }
+  - model_name: qwen4-klaus
+    litellm_params: { <<: *qwen4-klaus-ts-code, order: 2 }
+    model_info: { <<: *ctx-64k, supports_vision: true, supports_function_calling: true }
+  - model_name: qwen4-klaus-think
+    litellm_params: { <<: *qwen4-klaus-lan-think, order: 1 }
+    model_info: { <<: *ctx-64k, supports_vision: true, supports_function_calling: true }
+  - model_name: qwen4-klaus-think
+    litellm_params: { <<: *qwen4-klaus-ts-think, order: 2 }
+    model_info: { <<: *ctx-64k, supports_vision: true, supports_function_calling: true }
+
   - model_name: qwen-travelblock
     litellm_params: { <<: *qwen-travelblock-lan-code, order: 1 }
     model_info: *ctx-32k
@@ -288,6 +327,35 @@ model_list:
       aws_access_key_id: os.environ/AWS_ACCESS_KEY_ID
       aws_secret_access_key: os.environ/AWS_SECRET_ACCESS_KEY
       aws_region_name: os.environ/AWS_REGION_NAME
+
+  # Amazon Ergo 1.0 on Bedrock (2026-12-01): 1.1T MoE / 55B active, open
+  # weights, 1M context, 128K output, tools, text only. It ALWAYS reasons —
+  # reasoning_effort "none" is a 400 and the output limit must be ≥ 8192
+  # (the model spends part of it on reasoning). Reachable only through the
+  # cross-region inference profiles (us. / global.); us-east-2 is a US source
+  # region. chat_completions/ pins LiteLLM to bedrock-runtime's OpenAI Chat
+  # Completions wire with the IAM keys (AWS's own Claude Code recipe uses that
+  # wire behind a Bedrock API key); fallback form: bedrock/converse/us.amazon.ergo-1.0.
+  # LiteLLM 1.106.0 has no cost-map entry, so model_info is spelled out (US
+  # profile: $1.10/$3.30 per 1M in/out, cache read $0.033, cache write $1.375).
+  # Single deployment → cooldown_time 0 (same footgun as gemini-hydrogen).
+  - model_name: ergo
+    litellm_params:
+      model: bedrock/chat_completions/us.amazon.ergo-1.0
+      aws_access_key_id: os.environ/AWS_ACCESS_KEY_ID
+      aws_secret_access_key: os.environ/AWS_SECRET_ACCESS_KEY
+      aws_region_name: os.environ/AWS_REGION_NAME
+      reasoning_effort: medium
+      cooldown_time: 0
+    model_info:
+      max_input_tokens: 1000000
+      max_output_tokens: 131072
+      input_cost_per_token: 0.0000011
+      output_cost_per_token: 0.0000033
+      cache_read_input_token_cost: 0.000000033
+      cache_creation_input_token_cost: 0.000001375
+      supports_function_calling: true
+      supports_reasoning: true
 
   # ── Amazon Nova developer API (api.nova.amazon.com, OpenAI-compatible) ─────
   # Separate from Bedrock: a key minted at nova.amazon.com/dev, env

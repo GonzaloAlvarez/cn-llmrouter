@@ -46,9 +46,11 @@ Any OpenAI- or Anthropic-API client works: `curl https://llmrouter.lab.gn.al/v1/
 | `qwen-local` / `qwen-think` | first local box that is up, in order minerva → klaus → travelblock (LAN), then klaus/travelblock over the tailnet | a failing box is cooled down for 2 min; the think rows use the reasoning alias |
 | `qwen-klaus`, `qwen-minerva`, `qwen-travelblock` (+ `-think`) | that box only | a sleeping box is an error in ~4 s, not a silent reroute |
 | `inkling-klaus` | Inkling 2 Mini (Thinking Machines, Apache 2.0) on klaus — ggml-org `IQ4_NL`, vision + tools, low reasoning effort | klaus's third alias on the same llama-server; one model resident, so the first call swaps the Qwen out (~5 s); best driven from qwen-code, Claude Code works but the model is weak on constraint-heavy prompts |
+| `qwen4-klaus`, `qwen4-klaus-think` | Qwen4-35B-A3B (Alibaba, Apache 2.0; 35B MoE, 3B active, vision + tools, MTP) on klaus — Unsloth `UD-IQ4_XS`, reasoning off / reasoning effort low | klaus's fourth and fifth aliases on the same llama-server (swap-out caveat as inkling); per-box rows only, not in the pools; the Qwen4 template accepts effort off/low/high/xhigh — `medium` is a 400 |
 | `inkling-minerva` | Inkling 2 Mini **Unbound** (nokeepai's abliterated re-cut) on minerva — v2-`Q4_K_M`, vision + tools, low reasoning effort | minerva's third alias; LAN-only box (no tailnet row); uncensored weights vs klaus's stock `inkling-klaus`; same swap-out caveat |
 | `claude-opus`, `claude-sonnet`, `claude-haiku` | AWS Bedrock us-east-2 | Fable is not available on this account (data-retention 400) |
 | `gpt-5.5` | GPT-5.5 on Bedrock (native Chat Completions) | mantle fallback form documented in `config.yaml` |
+| `ergo` | Amazon Ergo 1.0 on Bedrock (us-east-2, inference profile `us.amazon.ergo-1.0`, OpenAI Chat Completions wire with the IAM keys) | 1.1T MoE / 55B active, open weights; always reasons (effort `none` = 400, output ≥ 8192); 1M context, 128K output; $1.10/$3.30 per 1M in/out (US profile; `global.` is $1.00/$3.00); single deployment with `cooldown_time: 0` |
 | `nova-2-lite`, `nova-pro`, `nova-lite`, `nova-micro` | Amazon Nova over the Nova developer API (`api.nova.amazon.com`, key from nova.amazon.com/dev — not Bedrock) | Nova 2 Lite = reasoning, 1M context, ~$0.33/$2.75; Pro/Lite 300k, Micro 128k (text only); `AMAZON_NOVA_API_KEY` in the Kauket env |
 | `gemini-hydrogen` | Gemini 4 Hydrogen over Google's Gemini API (`generativelanguage.googleapis.com`, AI Studio key — not Vertex AI) | GA 2026-11-12; 1M context, 64k output, vision/audio/PDF in, tools; $1.50/$7.50 per 1M on the paid tier (the key is on the **free tier** today: 20 requests/day, see Troubleshooting), thinking always on and billed as output; effort low/medium/high → `thinking_level` (LiteLLM 1.106.0 does not map `xhigh`); `GEMINI_API_KEY` in the Kauket env (same value as the Mac-side `google.gemini.api_key`) |
 
@@ -62,12 +64,21 @@ The files behind the aliases since 2026-11-11: klaus and minerva serve Unsloth's
 Since 2026-11-21 klaus also serves `inkling-2-mini` (ggml-org
 `Inkling-2-Mini-IQ4_NL.gguf` + `mmproj-Inkling-2-Mini-Q8_0.gguf`, `spec-type=none`,
 `reasoning-effort=low`, temp 1.0 / top-p 1.0 / top-k 0) behind `inkling-klaus`; the
-Macs run upstream's prebuilt llama.cpp nightly pinned by gear (b12602), not brew's.
+Macs run upstream's prebuilt llama.cpp nightly pinned by gear (b12602 then, b13032 since 2026-12-06), not brew's.
 Since 2026-11-23 minerva serves the **Unbound** (abliterated) variant as its third
 alias `inkling-2-mini-unbound` — nokeepai/Inkling-2-Mini-Unbound-GGUF v2-`Q4_K_M`
 re-cut, same shared `mmproj-Inkling-2-Mini-Q8_0.gguf`, same per-alias options —
 behind `inkling-minerva` (LAN only: minerva has no tailnet). The two inkling rows
 are the same base model with different weights: klaus stock, minerva uncensored.
+Since 2026-12-06 klaus also serves **Qwen4-35B-A3B** — Unsloth's two-part
+`UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-0000{1,2}-of-00002.gguf` (20.5 + 11.5 GB, the
+second part is the engram table, kept on SSD with `load-mode=mmap lazy-mode=on
+override-tensor=per_layer_token_embd=CPU`) + `mmproj-BF16.gguf`, MTP with
+`spec-draft-n-max=2` — as its fourth and fifth aliases `qwen4-35b-a3b-code`
+(`reasoning=off`, temp 0.7 / top-p 0.8 / top-k 20 / presence-penalty 1.5) and
+`qwen4-35b-a3b-think` (`reasoning-effort=low`, temp 1.0 / top-p 0.95 / top-k 20)
+behind `qwen4-klaus` / `qwen4-klaus-think`; Qwen4 needs llama.cpp b12969+, so
+gear's Metal pin moved to b13032 the same day.
 They are pinned on the Wi-Fi VLAN by pfSense static mappings (cn-home
 `LAN_STATIC_MAPPINGS`): klaus `10.2.0.31`, minerva `10.2.0.32`, travelblock
 `10.2.0.33` (`klaus.lan` etc. in Technitium). The router addresses them by IP
@@ -149,7 +160,12 @@ serving (`E2E_FAST_BOX`), klaus is not (`E2E_SLEEPY_BOX`).
   `qwen-<box>` rows fail on purpose. If the box's address
   changed, the pfSense static mapping did not apply (macOS *Private Wi-Fi
   Address* must stay **Fixed** for the home SSID; re-map on MAC change).
-- **A `qwen-*`/`inkling-*` row answers 429 "All deployments for selected model are in
+- **A `qwen4-*` row answers 400 about `reasoning_effort`**: the Qwen4 chat template
+  accepts `off|low|high|xhigh` only; a client that sends `medium` (qwen-code's
+  default effort ladder, an OpenCode `reasoningEffort` setting) gets llama-server's
+  400 straight back (no cooldown). Pick another level or let the alias default
+  (`reasoning=off` on `qwen4-klaus`, `low` on `qwen4-klaus-think`) decide.
+- **A `qwen-*`/`qwen4-*`/`inkling-*` row answers 429 "All deployments for selected model are in
   cooldown" right after a Claude Code request, although the box is up**: look
   for the 500 that preceded it (`docker logs cn-llmrouter-litellm-1 | grep -a Jinja`
   or the box's llama-server log): `Jinja Exception: System message must be at the
