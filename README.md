@@ -46,7 +46,7 @@ Any OpenAI- or Anthropic-API client works: `curl https://llmrouter.lab.gn.al/v1/
 | `qwen-local` / `qwen-think` | first local box that is up, in order minerva → klaus → travelblock (LAN), then klaus/travelblock over the tailnet | a failing box is cooled down for 2 min; the think rows use the reasoning alias |
 | `qwen-klaus`, `qwen-minerva`, `qwen-travelblock` (+ `-think`) | that box only | a sleeping box is an error in ~4 s, not a silent reroute |
 | `inkling-klaus` | Inkling 2 Mini (Thinking Machines, Apache 2.0) on klaus — ggml-org `IQ4_NL`, vision + tools, low reasoning effort | klaus's third alias on the same llama-server; one model resident, so the first call swaps the Qwen out (~5 s); best driven from qwen-code, Claude Code works but the model is weak on constraint-heavy prompts |
-| `qwen4-klaus`, `qwen4-klaus-think` | Qwen4-35B-A3B (Alibaba, Apache 2.0; 35B MoE, 3B active, vision + tools, MTP) on klaus — Unsloth `UD-IQ4_XS`, reasoning off / reasoning effort low | klaus's fourth and fifth aliases on the same llama-server (swap-out caveat as inkling); per-box rows only, not in the pools; the Qwen4 template accepts effort off/low/high/xhigh — `medium` is a 400 |
+| `qwen4-klaus`, `qwen4-klaus-think` | Qwen4-35B-A3B (Alibaba, Apache 2.0; 35B MoE, 3B active, vision + tools, MTP) on klaus — Unsloth `UD-IQ4_XS`, 500k context, reasoning off / reasoning effort low | klaus's fourth and fifth aliases on the same llama-server (swap-out caveat as inkling); per-box rows only, not in the pools; the Qwen4 template accepts effort off/low/high/xhigh — `medium` is a 400 |
 | `inkling-minerva` | Inkling 2 Mini **Unbound** (nokeepai's abliterated re-cut) on minerva — v2-`Q4_K_M`, vision + tools, low reasoning effort | minerva's third alias; LAN-only box (no tailnet row); uncensored weights vs klaus's stock `inkling-klaus`; same swap-out caveat |
 | `claude-opus`, `claude-sonnet`, `claude-haiku` | AWS Bedrock us-east-2 | Fable is not available on this account (data-retention 400) |
 | `gpt-5.5` | GPT-5.5 on Bedrock (native Chat Completions) | mantle fallback form documented in `config.yaml` |
@@ -80,10 +80,14 @@ override-tensor=per_layer_token_embd=CPU`) + `mmproj-BF16.gguf`, MTP with
 behind `qwen4-klaus` / `qwen4-klaus-think`; Qwen4 needs llama.cpp b12969+, so
 gear's Metal pin moved to b13032 the same day.
 Measured on klaus 2026-12-06 (direct, short prompts): cold load 15 s, ~86 tok/s
-generation with ~70 % MTP acceptance, 22 GB resident (wired memory ~26 of 36 GB,
-so ctx stays 65536 — 131072 would add only ~0.7 GB of KV thanks to the 10
-full-attention layers, left for later), a Claude Code `-p` turn ~33 s vs ~150 s
-on Qwen3.8; regression on the new build: Qwen3.8 and Inkling still answer.
+generation with ~70 % MTP acceptance, 22 GB resident at a 64k context, a Claude
+Code `-p` turn ~33 s vs ~150 s on Qwen3.8; regression on the new build: Qwen3.8
+and Inkling still answer. The same day the Qwen4 aliases moved to a **500k
+context** (`ctx-size=500000` per alias; KV ≈ 5.4 GB at q8_0 because only 10 of
+the 40 layers use full attention) behind a raised Metal ceiling — gear localllm
+1.6.1's `WIRED_LIMIT_MB` (`sysctl iogpu.wired_limit_mb`, re-applied by every
+`serve`), since macOS's default ~75 % of RAM could not hold weights + KV. The
+router rows carry `ctx-500k` (491520 in / 8192 out); Qwen3.8 and Inkling stay at 64k.
 They are pinned on the Wi-Fi VLAN by pfSense static mappings (cn-home
 `LAN_STATIC_MAPPINGS`): klaus `10.2.0.31`, minerva `10.2.0.32`, travelblock
 `10.2.0.33` (`klaus.lan` etc. in Technitium). The router addresses them by IP

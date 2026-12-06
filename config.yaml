@@ -113,6 +113,11 @@ x-ctx-32k: &ctx-32k
 x-ctx-64k: &ctx-64k
   max_input_tokens: 65536
   max_output_tokens: 8192
+# klaus's Qwen4 aliases run ctx-size 500000 (KV ≈ 5.4 GB at q8_0 — Qwen4 has
+# full attention on 10 of 40 layers only) behind a raised iogpu.wired_limit_mb.
+x-ctx-500k: &ctx-500k
+  max_input_tokens: 491520
+  max_output_tokens: 8192
 
 model_list:
   # ── virtual: complexity routing ──────────────────────────────────────────
@@ -262,16 +267,16 @@ model_list:
   # until it has been compared against Qwen3.8 (decision 2026-12-06).
   - model_name: qwen4-klaus
     litellm_params: { <<: *qwen4-klaus-lan-code, order: 1 }
-    model_info: { <<: *ctx-64k, supports_vision: true, supports_function_calling: true }
+    model_info: { <<: *ctx-500k, supports_vision: true, supports_function_calling: true }
   - model_name: qwen4-klaus
     litellm_params: { <<: *qwen4-klaus-ts-code, order: 2 }
-    model_info: { <<: *ctx-64k, supports_vision: true, supports_function_calling: true }
+    model_info: { <<: *ctx-500k, supports_vision: true, supports_function_calling: true }
   - model_name: qwen4-klaus-think
     litellm_params: { <<: *qwen4-klaus-lan-think, order: 1 }
-    model_info: { <<: *ctx-64k, supports_vision: true, supports_function_calling: true }
+    model_info: { <<: *ctx-500k, supports_vision: true, supports_function_calling: true }
   - model_name: qwen4-klaus-think
     litellm_params: { <<: *qwen4-klaus-ts-think, order: 2 }
-    model_info: { <<: *ctx-64k, supports_vision: true, supports_function_calling: true }
+    model_info: { <<: *ctx-500k, supports_vision: true, supports_function_calling: true }
 
   - model_name: qwen-travelblock
     litellm_params: { <<: *qwen-travelblock-lan-code, order: 1 }
