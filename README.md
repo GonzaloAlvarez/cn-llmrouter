@@ -80,8 +80,13 @@ override-tensor=per_layer_token_embd=CPU`) + `mmproj-BF16.gguf`, MTP with
 `qwen4-35b-a3b-think` (`reasoning-effort=low`, temp 1.0 / top-p 0.95 / top-k 20)
 behind `qwen4-klaus` / `qwen4-klaus-think`; Qwen4 needs llama.cpp b12969+, so
 gear's Metal pin moved to b13032 the same day. minerva followed on 2026-12-07
-(same files, slots 1-2, `qwen4-minerva` / `qwen4-minerva-think`; 48 GiB, so the KV
-stays q8/q8 and no wired-limit change was needed).
+(same files, slots 1-2, `qwen4-minerva` / `qwen4-minerva-think`, 500k context with
+q8/q8 KV — 48 GiB, no wired-limit change; measured ~67 tok/s generation, ~77 % MTP
+acceptance, ~37 GB wired). **Unsloth re-uploaded part 1 of `UD-IQ4_XS` between
+2026-12-06 and 2026-12-07 under the same name and size** (lfs sha256 `513d029c…` →
+`9ac1d6d2…`): a download that fails the wrapper's sha check against yesterday's pin
+is not necessarily corrupt — compare with the repo's current `lfs.oid` first. Both
+Macs are pinned to `9ac1d6d2…` now (`model_sha256` in `localllm.server`).
 Measured on klaus 2026-12-06 (direct, short prompts): cold load 15 s, ~86 tok/s
 generation with ~70 % MTP acceptance, 22 GB resident at a 64k context, a Claude
 Code `-p` turn ~33 s vs ~150 s on Qwen3.8; regression on the new build: Qwen3.8

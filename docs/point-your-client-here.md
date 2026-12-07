@@ -41,7 +41,7 @@ All three run gear `localllm` in llama-server **router mode**, one model residen
 
 | Server | Address | Model | Speed | Availability |
 |---|---|---|---|---|
-| **minerva** (Mac, M4 Pro 48 GB) | `minerva.lan` = `10.2.0.32` (pfSense static lease); no tailnet | Qwen4-35B-A3B UD-IQ4_XS code/think, ctx 500000 (q8 KV), MTP; + Inkling 2 Mini Unbound v2-Q4_K_M (third alias) | ≈10 tok/s, ≈120 tok/s prompt | on demand: `tmux new -s llm 'localllm serve'`; usually left serving |
+| **minerva** (Mac, M4 Pro 48 GB) | `minerva.lan` = `10.2.0.32` (pfSense static lease); no tailnet | Qwen4-35B-A3B UD-IQ4_XS code/think, ctx 500000 (q8 KV), MTP; + Inkling 2 Mini Unbound v2-Q4_K_M (third alias) | ≈67 tok/s (Qwen4) | on demand: `tmux new -s llm 'localllm serve'`; usually left serving |
 | **klaus** (MacBook, M4 Max) | `klaus.lan` = `10.2.0.31`; tailnet 100.64.0.37 when `ts up` | Qwen4-35B-A3B UD-IQ4_XS code/think, ctx 500000 (K q8 / V q4), MTP; + Inkling 2 Mini IQ4_NL (third alias) | ≈86 tok/s, 15 s cold load | on demand; a closed lid sleeps |
 | **travelblock** (Minisforum EM780, Debian 13) | `travelblock.lan` = `10.2.0.33`; `travelblock.local` (mDNS); tailnet 100.64.0.44 (`tag:svc`) | Qwen3.8-27B UD-Q3_K_XL, ctx 32768, MTP both aliases | ≈9 tok/s, ≈55 tok/s prompt | automatic from power-on (`systemd --user` + linger); unloads after 30 idle min |
 
