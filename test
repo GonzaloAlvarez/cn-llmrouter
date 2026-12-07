@@ -10,8 +10,8 @@
 #   ./test debian --tailnet   # join the tailnet with an EPHEMERAL key first:
 #                             # llmrouter.lab.gn.al → VPS traefik-lab (LE)
 #   ./test arch               # optional second platform (archboot, 10-20 min)
-#   --fast-box qwen-<box>     # row expected to answer (default qwen-minerva)
-#   --sleepy-box qwen-<box>   # row expected to be asleep/off (default qwen-klaus)
+#   --fast-box qwen4-<box>    # row expected to answer (default qwen4-minerva)
+#   --sleepy-box qwen4-<box>  # row expected to be asleep/off (default qwen4-klaus)
 #   DEBUG=1 ./test            # shell in the VM before teardown
 #   AMUN_CORE=~/dev/amun      # amun checkout holding ./test (default ~/dev/amun)
 #   KORA_BIN=~/dev/kora/kora  # unreleased kora (default: ~/dev/kora/kora if present)
@@ -24,8 +24,8 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PLATFORM="debian"
 TAILNET=0
-FAST_BOX="qwen-minerva"
-SLEEPY_BOX="qwen-klaus"
+FAST_BOX="qwen4-minerva"
+SLEEPY_BOX="qwen4-klaus"
 while [ $# -gt 0 ]; do
   case "$1" in
     --tailnet) TAILNET=1 ;;

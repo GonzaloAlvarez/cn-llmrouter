@@ -12,8 +12,8 @@ TS_AUTHKEY=
 set -uo pipefail
 URL="${LLMROUTER_URL:-https://llmrouter.lab.gn.al}"
 HOST="${URL#https://}"; HOST="${HOST%%/*}"
-FAST_BOX=qwen-minerva      # row expected to answer (../test --fast-box substitutes)
-SLEEPY_BOX=qwen-klaus      # row expected to be asleep/off (../test --sleepy-box substitutes)
+FAST_BOX=qwen4-minerva     # row expected to answer (../test --fast-box substitutes)
+SLEEPY_BOX=qwen4-klaus     # row expected to be asleep/off (../test --sleepy-box substitutes)
 PASS=0; FAIL=0
 ok()   { echo "[e2e] PASS: $*"; PASS=$((PASS+1)); }
 bad()  { echo "[e2e] FAIL: $*" >&2; FAIL=$((FAIL+1)); }
@@ -61,7 +61,7 @@ fi
 # ── 2. catalogue + raw protocols ────────────────────────────────────────────
 MODELS="$(curl -fsS --max-time 20 "$URL/v1/models" | jq -r '.data[].id' | sort | tr '\n' ' ')"
 note "catalogue: $MODELS"
-for m in auto auto-claude deepseek-flash qwen-local qwen-think qwen-klaus qwen-minerva qwen-travelblock inkling-klaus inkling-minerva qwen4-klaus qwen4-klaus-think ergo claude-opus claude-sonnet claude-haiku gpt-5.5 gemini-hydrogen; do
+for m in auto auto-claude deepseek-flash qwen-local qwen-think qwen-travelblock inkling-klaus inkling-minerva qwen4-klaus qwen4-klaus-think qwen4-minerva qwen4-minerva-think ergo claude-opus claude-sonnet claude-haiku gpt-5.5 gemini-hydrogen; do
   case " $MODELS " in *" $m "*) ;; *) bad "catalogue lacks $m" ;; esac
 done
 ok "catalogue lists the expected rows"

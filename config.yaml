@@ -20,32 +20,6 @@ x-qwen-common: &qwen-common
   timeout: 1800
   stream_timeout: 1800
 
-x-qwen-minerva-lan-code: &qwen-minerva-lan-code
-  <<: *qwen-common
-  model: openai/qwen3.8-27b-code
-  api_base: os.environ/QWEN_MINERVA_BASE
-x-qwen-minerva-lan-think: &qwen-minerva-lan-think
-  <<: *qwen-common
-  model: openai/qwen3.8-27b-think
-  api_base: os.environ/QWEN_MINERVA_BASE
-
-x-qwen-klaus-lan-code: &qwen-klaus-lan-code
-  <<: *qwen-common
-  model: openai/qwen3.8-27b-code
-  api_base: os.environ/QWEN_KLAUS_BASE
-x-qwen-klaus-lan-think: &qwen-klaus-lan-think
-  <<: *qwen-common
-  model: openai/qwen3.8-27b-think
-  api_base: os.environ/QWEN_KLAUS_BASE
-x-qwen-klaus-ts-code: &qwen-klaus-ts-code
-  <<: *qwen-common
-  model: openai/qwen3.8-27b-code
-  api_base: os.environ/QWEN_KLAUS_TS_BASE
-x-qwen-klaus-ts-think: &qwen-klaus-ts-think
-  <<: *qwen-common
-  model: openai/qwen3.8-27b-think
-  api_base: os.environ/QWEN_KLAUS_TS_BASE
-
 # Inkling 2 Mini (Thinking Machines, 2026-11-20): looped MoE, 26B total / 5.4B
 # active, vision + tools. klaus serves the ggml-org IQ4_NL cut as its third
 # alias; minerva serves nokeepai's Unbound (abliterated) v2-Q4_K_M re-cut as
@@ -64,11 +38,21 @@ x-inkling-minerva-lan: &inkling-minerva-lan
   api_base: os.environ/QWEN_MINERVA_BASE
 
 # Qwen4-35B-A3B (Alibaba, 2026-12-04, Apache-2.0): 35B MoE / 3B active, vision
-# + tools, 1M native context, MTP head. klaus serves Unsloth's UD-IQ4_XS cut as
-# its fourth and fifth aliases (reasoning off / reasoning-effort low; the Qwen4
-# template accepts off|low|high|xhigh — a request asking for `medium` gets a
-# clean 400 from llama-server). Same single-resident llama-server as the
-# Qwen3.8 pair and Inkling, so picking it swaps the resident model out.
+# + tools, 1M native context, MTP head. klaus and minerva serve Unsloth's
+# UD-IQ4_XS cut as their first two aliases (reasoning off / reasoning-effort
+# low; the Qwen4 template accepts off|low|high|xhigh — a request asking for
+# `medium` gets a clean 400 from llama-server) at a 500k context; the Qwen3.8
+# pair was retired from the Macs on 2026-12-07 and lives on only on travelblock.
+# Same single-resident llama-server as Inkling, so picking it swaps the
+# resident model out.
+x-qwen4-minerva-lan-code: &qwen4-minerva-lan-code
+  <<: *qwen-common
+  model: openai/qwen4-35b-a3b-code
+  api_base: os.environ/QWEN_MINERVA_BASE
+x-qwen4-minerva-lan-think: &qwen4-minerva-lan-think
+  <<: *qwen-common
+  model: openai/qwen4-35b-a3b-think
+  api_base: os.environ/QWEN_MINERVA_BASE
 x-qwen4-klaus-lan-code: &qwen4-klaus-lan-code
   <<: *qwen-common
   model: openai/qwen4-35b-a3b-code
@@ -103,8 +87,8 @@ x-qwen-travelblock-ts-think: &qwen-travelblock-ts-think
   model: openai/qwen3.8-27b-think
   api_base: os.environ/QWEN_TRAVELBLOCK_TS_BASE
 
-# Context windows as served (localllm.server ctx): klaus 65536, minerva and
-# travelblock 32768. enable_pre_call_checks skips a deployment whose window is
+# Context windows as served (localllm.server ctx): Qwen4 on the Macs 500000,
+# Inkling 65536 (klaus) / 32768 (minerva), travelblock 32768. enable_pre_call_checks skips a deployment whose window is
 # smaller than the request, so a long Claude Code session leaves the pool
 # for deepseek-flash instead of failing on the box.
 x-ctx-32k: &ctx-32k
@@ -195,59 +179,48 @@ model_list:
       max_input_tokens: 1000000
       max_output_tokens: 32768
 
-  # ── pools (first box that is up, in `order`) ─────────────────────────────
+  # ── pools (first box that is up, in `order`): Qwen4 on the Macs, Qwen3.8 on
+  # travelblock — pre-call checks pick the window per deployment ──────────────
   - model_name: qwen-local
-    litellm_params: { <<: *qwen-minerva-lan-code, order: 1 }
-    model_info: *ctx-32k
+    litellm_params: { <<: *qwen4-minerva-lan-code, order: 1 }
+    model_info: { <<: *ctx-500k, supports_vision: true, supports_function_calling: true }
   - model_name: qwen-local
-    litellm_params: { <<: *qwen-klaus-lan-code, order: 2 }
-    model_info: *ctx-64k
+    litellm_params: { <<: *qwen4-klaus-lan-code, order: 2 }
+    model_info: { <<: *ctx-500k, supports_vision: true, supports_function_calling: true }
   - model_name: qwen-local
     litellm_params: { <<: *qwen-travelblock-lan-code, order: 3 }
     model_info: *ctx-32k
   - model_name: qwen-local
-    litellm_params: { <<: *qwen-klaus-ts-code, order: 4 }
-    model_info: *ctx-64k
+    litellm_params: { <<: *qwen4-klaus-ts-code, order: 4 }
+    model_info: { <<: *ctx-500k, supports_vision: true, supports_function_calling: true }
   - model_name: qwen-local
     litellm_params: { <<: *qwen-travelblock-ts-code, order: 5 }
     model_info: *ctx-32k
 
   - model_name: qwen-think
-    litellm_params: { <<: *qwen-minerva-lan-think, order: 1 }
-    model_info: *ctx-32k
+    litellm_params: { <<: *qwen4-minerva-lan-think, order: 1 }
+    model_info: { <<: *ctx-500k, supports_vision: true, supports_function_calling: true }
   - model_name: qwen-think
-    litellm_params: { <<: *qwen-klaus-lan-think, order: 2 }
-    model_info: *ctx-64k
+    litellm_params: { <<: *qwen4-klaus-lan-think, order: 2 }
+    model_info: { <<: *ctx-500k, supports_vision: true, supports_function_calling: true }
   - model_name: qwen-think
     litellm_params: { <<: *qwen-travelblock-lan-think, order: 3 }
     model_info: *ctx-32k
   - model_name: qwen-think
-    litellm_params: { <<: *qwen-klaus-ts-think, order: 4 }
-    model_info: *ctx-64k
+    litellm_params: { <<: *qwen4-klaus-ts-think, order: 4 }
+    model_info: { <<: *ctx-500k, supports_vision: true, supports_function_calling: true }
   - model_name: qwen-think
     litellm_params: { <<: *qwen-travelblock-ts-think, order: 5 }
     model_info: *ctx-32k
 
   # ── per-box rows (explicit choice; a sleeping box is an error, not a reroute) ──
-  - model_name: qwen-minerva
-    litellm_params: { <<: *qwen-minerva-lan-code, order: 1 }
-    model_info: *ctx-32k
-  - model_name: qwen-minerva-think
-    litellm_params: { <<: *qwen-minerva-lan-think, order: 1 }
-    model_info: *ctx-32k
-
-  - model_name: qwen-klaus
-    litellm_params: { <<: *qwen-klaus-lan-code, order: 1 }
-    model_info: *ctx-64k
-  - model_name: qwen-klaus
-    litellm_params: { <<: *qwen-klaus-ts-code, order: 2 }
-    model_info: *ctx-64k
-  - model_name: qwen-klaus-think
-    litellm_params: { <<: *qwen-klaus-lan-think, order: 1 }
-    model_info: *ctx-64k
-  - model_name: qwen-klaus-think
-    litellm_params: { <<: *qwen-klaus-ts-think, order: 2 }
-    model_info: *ctx-64k
+  # Qwen4-35B-A3B on minerva (LAN-only box) and klaus (LAN + tailnet), 500k.
+  - model_name: qwen4-minerva
+    litellm_params: { <<: *qwen4-minerva-lan-code, order: 1 }
+    model_info: { <<: *ctx-500k, supports_vision: true, supports_function_calling: true }
+  - model_name: qwen4-minerva-think
+    litellm_params: { <<: *qwen4-minerva-lan-think, order: 1 }
+    model_info: { <<: *ctx-500k, supports_vision: true, supports_function_calling: true }
 
   # Inkling 2 Mini on klaus (same llama-server, third alias; one model resident
   # at a time, so picking it swaps the Qwen out for ~5 s). Vision-capable.
@@ -265,9 +238,6 @@ model_list:
     litellm_params: { <<: *inkling-minerva-lan, order: 1 }
     model_info: { <<: *ctx-32k, supports_vision: true, supports_function_calling: true }
 
-  # Qwen4-35B-A3B on klaus (fourth/fifth alias of the same llama-server; one
-  # model resident at a time). Per-box rows only — not in the pools or `auto`
-  # until it has been compared against Qwen3.8 (decision 2026-12-06).
   - model_name: qwen4-klaus
     litellm_params: { <<: *qwen4-klaus-lan-code, order: 1 }
     model_info: { <<: *ctx-500k, supports_vision: true, supports_function_calling: true }
