@@ -46,8 +46,17 @@ x-inkling-minerva-lan: &inkling-minerva-lan
 # pair was retired from the Macs on 2026-12-07 and lives on only on travelblock.
 # Same single-resident llama-server as Inkling, so picking it swaps the
 # resident model out.
+# The -code alias is served with reasoning=off, and the Qwen4 template RAISES
+# when a request still carries an effort ("Conflicting thinking settings:
+# enable_thinking=false with reasoning_effort=high" → llama-server 500 →
+# cooldown → "No deployments available"). OpenCode sends one as soon as a
+# variant is saved for the row (2026-12-09, klaus → qwen4-minerva), and other
+# clients can too. These rows are non-thinking by definition, so the effort is
+# dropped here; the -think rows keep it (off|low|high|xhigh).
+x-qwen4-code-params: &qwen4-code-params
+  additional_drop_params: ["reasoning_effort"]
 x-qwen4-minerva-lan-code: &qwen4-minerva-lan-code
-  <<: *qwen-common
+  <<: [*qwen-common, *qwen4-code-params]
   model: openai/qwen4-35b-a3b-code
   api_base: os.environ/QWEN_MINERVA_BASE
 x-qwen4-minerva-lan-think: &qwen4-minerva-lan-think
@@ -55,7 +64,7 @@ x-qwen4-minerva-lan-think: &qwen4-minerva-lan-think
   model: openai/qwen4-35b-a3b-think
   api_base: os.environ/QWEN_MINERVA_BASE
 x-qwen4-klaus-lan-code: &qwen4-klaus-lan-code
-  <<: *qwen-common
+  <<: [*qwen-common, *qwen4-code-params]
   model: openai/qwen4-35b-a3b-code
   api_base: os.environ/QWEN_KLAUS_BASE
 x-qwen4-klaus-lan-think: &qwen4-klaus-lan-think
@@ -63,7 +72,7 @@ x-qwen4-klaus-lan-think: &qwen4-klaus-lan-think
   model: openai/qwen4-35b-a3b-think
   api_base: os.environ/QWEN_KLAUS_BASE
 x-qwen4-klaus-ts-code: &qwen4-klaus-ts-code
-  <<: *qwen-common
+  <<: [*qwen-common, *qwen4-code-params]
   model: openai/qwen4-35b-a3b-code
   api_base: os.environ/QWEN_KLAUS_TS_BASE
 x-qwen4-klaus-ts-think: &qwen4-klaus-ts-think
@@ -222,12 +231,16 @@ model_list:
     model_info: *ctx-32k
 
   # ── per-box rows (explicit choice; a sleeping box is an error, not a reroute) ──
-  # Qwen4-35B-A3B on minerva (LAN-only box) — 500k cw.
+  # Qwen4-35B-A3B on minerva (LAN-only box) — 500k cw. minerva has one path, so
+  # its per-box rows are single deployments: a cooldown has nothing to fall over
+  # to and only turns one error into 120 s of "No deployments available" (the
+  # gemini-hydrogen footgun). cooldown_time 0 = the box's own answer, or its
+  # absence, reaches the client every time. The pool deployments keep cooling.
   - model_name: qwen4-minerva
-    litellm_params: { <<: *qwen4-minerva-lan-code, order: 1 }
+    litellm_params: { <<: *qwen4-minerva-lan-code, order: 1, cooldown_time: 0 }
     model_info: { <<: *ctx-500k, supports_vision: true, supports_function_calling: true }
   - model_name: qwen4-minerva-think
-    litellm_params: { <<: *qwen4-minerva-lan-think, order: 1 }
+    litellm_params: { <<: *qwen4-minerva-lan-think, order: 1, cooldown_time: 0 }
     model_info: { <<: *ctx-500k, supports_vision: true, supports_function_calling: true }
 
   # Inkling 2 Mini on klaus (same llama-server, third alias; one model resident
@@ -243,7 +256,7 @@ model_list:
   # box, no tailnet row). One model resident at a time, so picking it swaps the
   # Qwen out for ~5 s. Vision-capable.
   - model_name: inkling-minerva
-    litellm_params: { <<: *inkling-minerva-lan, order: 1 }
+    litellm_params: { <<: *inkling-minerva-lan, order: 1, cooldown_time: 0 }
     model_info: { <<: *ctx-32k, supports_vision: true, supports_function_calling: true }
 
   # Qwen4-35B-A3B on klaus (LAN + tailnet) — 256k cw.

@@ -217,7 +217,21 @@ serving (`E2E_FAST_BOX`), klaus is not (`E2E_SLEEPY_BOX`).
   accepts `off|low|high|xhigh` only; a client that sends `medium` (qwen-code's
   default effort ladder, an OpenCode `reasoningEffort` setting) gets llama-server's
   400 straight back (no cooldown). Pick another level or let the alias default
-  (`reasoning=off` on `qwen4-klaus`, `low` on `qwen4-klaus-think`) decide.
+  (`low` on the `-think` rows) decide. The non-thinking rows (`qwen4-klaus`,
+  `qwen4-minerva`, and the Qwen4 deployments of `qwen-local`) drop the effort
+  before it reaches the box (`additional_drop_params`), see the next entry.
+- **OpenCode: "No deployments available for selected model … All deployments
+  for selected model are in cooldown. Passed model=qwen4-minerva"** (2026-12-09):
+  the `-code` alias runs with `reasoning=off`, and the Qwen4 template raises
+  `Conflicting thinking settings: enable_thinking=false with
+  reasoning_effort=high` for any effort other than `off` — a 500, which cooled
+  the row's only deployment for 120 s. OpenCode sends an effort for a row once a
+  variant is saved for it (`~/.local/state/opencode/model.json`, `"variant"`),
+  even though the row is declared `reasoning: false`. Fixed in the router: the
+  non-thinking Qwen4 deployments drop `reasoning_effort`, and minerva's
+  single-deployment per-box rows have `cooldown_time: 0`. To check a box
+  directly: `curl -s localhost:8080/v1/chat/completions -d '{"model":"qwen4-35b-a3b-code","reasoning_effort":"high","messages":[{"role":"user","content":"hi"}]}'`
+  on the Mac still returns that 500 by design.
 - **A `qwen-*`/`qwen4-*`/`inkling-*` row answers 429 "All deployments for selected model are in
   cooldown" right after a Claude Code request, although the box is up**: look
   for the 500 that preceded it (`docker logs cn-llmrouter-litellm-1 | grep -a Jinja`
