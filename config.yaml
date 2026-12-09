@@ -41,7 +41,8 @@ x-inkling-minerva-lan: &inkling-minerva-lan
 # + tools, 1M native context, MTP head. klaus and minerva serve Unsloth's
 # UD-IQ4_XS cut as their first two aliases (reasoning off / reasoning-effort
 # low; the Qwen4 template accepts off|low|high|xhigh — a request asking for
-# `medium` gets a clean 400 from llama-server) at a 500k context; the Qwen3.8
+# `medium` gets a clean 400 from llama-server). Context window ("cw") per box:
+# minerva 500k cw, klaus 256k cw (see the ctx anchors below). The Qwen3.8
 # pair was retired from the Macs on 2026-12-07 and lives on only on travelblock.
 # Same single-resident llama-server as Inkling, so picking it swaps the
 # resident model out.
@@ -87,8 +88,9 @@ x-qwen-travelblock-ts-think: &qwen-travelblock-ts-think
   model: openai/qwen3.8-27b-think
   api_base: os.environ/QWEN_TRAVELBLOCK_TS_BASE
 
-# Context windows as served (localllm.server ctx): Qwen4 on the Macs 500000,
-# Inkling 65536 (klaus) / 32768 (minerva), travelblock 32768. enable_pre_call_checks skips a deployment whose window is
+# Context windows as served (localllm.server ctx): Qwen4 500000 on minerva
+# ("500k cw") and 262144 on klaus ("256k cw"), Inkling 65536 (klaus) / 32768
+# (minerva), travelblock 32768. enable_pre_call_checks skips a deployment whose window is
 # smaller than the request, so a long Claude Code session leaves the pool
 # for deepseek-flash instead of failing on the box.
 x-ctx-32k: &ctx-32k
@@ -97,13 +99,18 @@ x-ctx-32k: &ctx-32k
 x-ctx-64k: &ctx-64k
   max_input_tokens: 65536
   max_output_tokens: 8192
-# klaus's Qwen4 aliases run ctx-size 500000 (K cache q8_0, V cache q4_0; the
-# q8/q8 pair did not fit beside the 20.5 GB weights even with the Metal ceiling
-# raised to 31744 MB — see cn-llmrouter README) behind gear localllm's
-# WIRED_LIMIT_MB. Long prompts process at ~220 tok/s; the KV prefix cache keeps
-# incremental Claude Code turns cheap as long as the slot is not swapped.
+# 500k cw — minerva (48 GB): Qwen4 at ctx-size 500000 with the q8_0/q8_0 KV
+# cache, ~34 GB wired; measured 2026-12-09 at ~500 tok/s prompt / ~63 tok/s
+# generation, the same as a smaller window on that box.
 x-ctx-500k: &ctx-500k
   max_input_tokens: 491520
+  max_output_tokens: 8192
+# 256k cw — klaus (36 GB): Qwen4 at ctx-size 262144 with q8_0/q8_0 since
+# 2026-12-09 (28.8 GB wired behind WIRED_LIMIT_MB=31744; ~720 tok/s prompt,
+# ~85 tok/s generation). 500k only fitted there with the q8_0/q4_0 pair, which
+# read prompts at ~260 tok/s and generated at ~25 tok/s — see the README.
+x-ctx-256k: &ctx-256k
+  max_input_tokens: 253952
   max_output_tokens: 8192
 
 model_list:
@@ -179,20 +186,21 @@ model_list:
       max_input_tokens: 1000000
       max_output_tokens: 32768
 
-  # ── pools (first box that is up, in `order`): Qwen4 on the Macs, Qwen3.8 on
-  # travelblock — pre-call checks pick the window per deployment ──────────────
+  # ── pools (first box that is up, in `order`): Qwen4 on the Macs (minerva
+  # 500k cw, klaus 256k cw), Qwen3.8 on travelblock — pre-call checks pick the
+  # window per deployment, so a prompt past 256k only goes to minerva ─────────
   - model_name: qwen-local
     litellm_params: { <<: *qwen4-minerva-lan-code, order: 1 }
     model_info: { <<: *ctx-500k, supports_vision: true, supports_function_calling: true }
   - model_name: qwen-local
     litellm_params: { <<: *qwen4-klaus-lan-code, order: 2 }
-    model_info: { <<: *ctx-500k, supports_vision: true, supports_function_calling: true }
+    model_info: { <<: *ctx-256k, supports_vision: true, supports_function_calling: true }
   - model_name: qwen-local
     litellm_params: { <<: *qwen-travelblock-lan-code, order: 3 }
     model_info: *ctx-32k
   - model_name: qwen-local
     litellm_params: { <<: *qwen4-klaus-ts-code, order: 4 }
-    model_info: { <<: *ctx-500k, supports_vision: true, supports_function_calling: true }
+    model_info: { <<: *ctx-256k, supports_vision: true, supports_function_calling: true }
   - model_name: qwen-local
     litellm_params: { <<: *qwen-travelblock-ts-code, order: 5 }
     model_info: *ctx-32k
@@ -202,19 +210,19 @@ model_list:
     model_info: { <<: *ctx-500k, supports_vision: true, supports_function_calling: true }
   - model_name: qwen-think
     litellm_params: { <<: *qwen4-klaus-lan-think, order: 2 }
-    model_info: { <<: *ctx-500k, supports_vision: true, supports_function_calling: true }
+    model_info: { <<: *ctx-256k, supports_vision: true, supports_function_calling: true }
   - model_name: qwen-think
     litellm_params: { <<: *qwen-travelblock-lan-think, order: 3 }
     model_info: *ctx-32k
   - model_name: qwen-think
     litellm_params: { <<: *qwen4-klaus-ts-think, order: 4 }
-    model_info: { <<: *ctx-500k, supports_vision: true, supports_function_calling: true }
+    model_info: { <<: *ctx-256k, supports_vision: true, supports_function_calling: true }
   - model_name: qwen-think
     litellm_params: { <<: *qwen-travelblock-ts-think, order: 5 }
     model_info: *ctx-32k
 
   # ── per-box rows (explicit choice; a sleeping box is an error, not a reroute) ──
-  # Qwen4-35B-A3B on minerva (LAN-only box) and klaus (LAN + tailnet), 500k.
+  # Qwen4-35B-A3B on minerva (LAN-only box) — 500k cw.
   - model_name: qwen4-minerva
     litellm_params: { <<: *qwen4-minerva-lan-code, order: 1 }
     model_info: { <<: *ctx-500k, supports_vision: true, supports_function_calling: true }
@@ -238,18 +246,19 @@ model_list:
     litellm_params: { <<: *inkling-minerva-lan, order: 1 }
     model_info: { <<: *ctx-32k, supports_vision: true, supports_function_calling: true }
 
+  # Qwen4-35B-A3B on klaus (LAN + tailnet) — 256k cw.
   - model_name: qwen4-klaus
     litellm_params: { <<: *qwen4-klaus-lan-code, order: 1 }
-    model_info: { <<: *ctx-500k, supports_vision: true, supports_function_calling: true }
+    model_info: { <<: *ctx-256k, supports_vision: true, supports_function_calling: true }
   - model_name: qwen4-klaus
     litellm_params: { <<: *qwen4-klaus-ts-code, order: 2 }
-    model_info: { <<: *ctx-500k, supports_vision: true, supports_function_calling: true }
+    model_info: { <<: *ctx-256k, supports_vision: true, supports_function_calling: true }
   - model_name: qwen4-klaus-think
     litellm_params: { <<: *qwen4-klaus-lan-think, order: 1 }
-    model_info: { <<: *ctx-500k, supports_vision: true, supports_function_calling: true }
+    model_info: { <<: *ctx-256k, supports_vision: true, supports_function_calling: true }
   - model_name: qwen4-klaus-think
     litellm_params: { <<: *qwen4-klaus-ts-think, order: 2 }
-    model_info: { <<: *ctx-500k, supports_vision: true, supports_function_calling: true }
+    model_info: { <<: *ctx-256k, supports_vision: true, supports_function_calling: true }
 
   - model_name: qwen-travelblock
     litellm_params: { <<: *qwen-travelblock-lan-code, order: 1 }

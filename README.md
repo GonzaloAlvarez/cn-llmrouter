@@ -43,10 +43,10 @@ Any OpenAI- or Anthropic-API client works: `curl https://llmrouter.lab.gn.al/v1/
 | `auto` | local Qwen pool for SIMPLE/MEDIUM turns, `deepseek-flash` for COMPLEX/REASONING | heuristic on the **last user turn**, session-pinned (a tool loop never switches model), escalates when the prompt outgrows the local window; falls to DeepSeek when no box is up |
 | `auto-claude` | same split, hard tier on `claude-sonnet` | |
 | `deepseek-flash` | DeepSeek 4.1 Flash on Fireworks over its Anthropic-compatible endpoint | 1M context, $0.30/$1.20 per 1M in/out; the path minerva used directly before the router |
-| `qwen-local` / `qwen-think` | first local box that is up, in order minerva → klaus → travelblock (LAN), then klaus/travelblock over the tailnet — Qwen4 on the Macs, Qwen3.8 on travelblock | a failing box is cooled down for 2 min; the think rows use the reasoning alias |
+| `qwen-local` / `qwen-think` | first local box that is up, in order minerva → klaus → travelblock (LAN), then klaus/travelblock over the tailnet — Qwen4 on the Macs, Qwen3.8 on travelblock | a failing box is cooled down for 2 min; the think rows use the reasoning alias; minerva is 500k cw and klaus 256k cw, so a prompt past 256k only goes to minerva |
 | `qwen-travelblock` (+ `-think`) | that box only (Qwen3.8) | a sleeping box is an error in ~4 s, not a silent reroute |
 | `inkling-klaus` | Inkling 2 Mini (Thinking Machines, Apache 2.0) on klaus — ggml-org `IQ4_NL`, vision + tools, low reasoning effort | klaus's third alias on the same llama-server; one model resident, so the first call swaps the Qwen out (~5 s); best driven from qwen-code, Claude Code works but the model is weak on constraint-heavy prompts |
-| `qwen4-klaus`, `qwen4-minerva` (+ `-think`) | Qwen4-35B-A3B (Alibaba, Apache 2.0; 35B MoE, 3B active, vision + tools, MTP) on that Mac — Unsloth `UD-IQ4_XS`, 500k context, reasoning off / reasoning effort low | the Macs' first two aliases since 2026-12-07 (Inkling is the third; swap-out caveat); the Qwen4 template accepts effort off/low/high/xhigh — `medium` is a 400 |
+| `qwen4-klaus`, `qwen4-minerva` (+ `-think`) | Qwen4-35B-A3B (Alibaba, Apache 2.0; 35B MoE, 3B active, vision + tools, MTP) on that Mac — Unsloth `UD-IQ4_XS`, reasoning off / reasoning effort low. Context window: **minerva 500k cw, klaus 256k cw** | the Macs' first two aliases since 2026-12-07 (Inkling is the third; swap-out caveat); the Qwen4 template accepts effort off/low/high/xhigh — `medium` is a 400 |
 | `inkling-minerva` | Inkling 2 Mini **Unbound** (nokeepai's abliterated re-cut) on minerva — v2-`Q4_K_M`, vision + tools, low reasoning effort | minerva's third alias; LAN-only box (no tailnet row); uncensored weights vs klaus's stock `inkling-klaus`; same swap-out caveat |
 | `claude-opus`, `claude-sonnet`, `claude-haiku` | AWS Bedrock us-east-2 | Fable is not available on this account (data-retention 400) |
 | `gpt-5.5` | GPT-5.5 on Bedrock (native Chat Completions) | mantle fallback form documented in `config.yaml` |
@@ -57,7 +57,8 @@ Any OpenAI- or Anthropic-API client works: `curl https://llmrouter.lab.gn.al/v1/
 The local boxes run gear `localllm` in llama-server **router mode**; klaus and
 minerva serve on demand (`tmux new -s llm 'localllm serve'`), travelblock from
 power-on. Since 2026-12-07 the Macs serve **Qwen4-35B-A3B** as their first two
-aliases (`qwen4-35b-a3b-code` / `-think`, 500k context, slot 1 loads at startup)
+aliases (`qwen4-35b-a3b-code` / `-think`, slot 1 loads at startup; minerva at a 500k
+context window, klaus at 256k since 2026-12-09)
 with Inkling 2 Mini as the third; only travelblock still runs the Qwen3.8 pair
 (`qwen3.8-27b-code` / `-think`, `UD-Q3_K_XL`). The Macs' Qwen3.8 `UD-Q6_K` files
 (Unsloth Dynamic 3.1, sha256 `6cac55f8…`) were retired from serving that day and
@@ -100,7 +101,35 @@ aliases run **K q8_0 / V q4_0** (`cache-type-v=q4_0` per alias; Qwen3.8 and
 Inkling keep q8/q8 at 64k) — a 103,541-token prompt then answers in ~8 min
 (~220 tok/s prompt processing, generation unchanged); wired sits at ~33.7 GB
 with ~1 GB free, so keep Docker Desktop and other memory hogs off klaus while
-it serves. The router rows carry `ctx-500k` (491520 in / 8192 out). Claude Code
+it serves.
+
+**2026-12-09: klaus is 256k cw, minerva stays 500k cw.** Measured on both Macs
+with the same prompts (public Python source, greedy, MTP on):
+
+| Box, setting | Prompt reading | Generation | Wired |
+|---|---|---|---|
+| klaus, 500000 + K q8_0 / V q4_0 (until 2026-12-09) | 255-345 tok/s | 20-31 tok/s | 32.2 GB, 3-5 % free |
+| klaus, 262144 + q8_0 / q8_0 (**now**) | 630-790 tok/s | 61-87 tok/s | 28.8 GB, 7-16 % free |
+| klaus, 131072 + f16 | 670-850 tok/s | 47-91 tok/s | 27.3 GB |
+| minerva, 500000 + q8_0 / q8_0 (unchanged) | 480-520 tok/s | 53-66 tok/s | 34.2 GB |
+| minerva, 262144 + q8_0 / q8_0 | 480-506 tok/s | 58-65 tok/s | 28.5 GB |
+| minerva, 500000 + K q8_0 / V q4_0 | 238-296 tok/s | 49-56 tok/s | 32.2 GB |
+
+The 4-bit value cache is slow on Metal on both boxes whatever the memory
+headroom; the window size costs nothing by itself (minerva is as fast at 500k as
+at 262k), it only has to fit: about 21-24 KB per token of window with MTP, so
+500k with q8/q8 needs ~34 GB. That fits minerva's 48 GB and not klaus's 36 GB.
+klaus therefore runs `ctx-size=262144` with the global q8_0/q8_0 pair
+(`cache-type-v=q4_0` removed from `model_args`/`model2_args`; `WIRED_LIMIT_MB=31744`
+kept). A real 300k-token conversation on minerva reads at ~440 tok/s (11 min 25 s)
+and then generates at ~46 tok/s with ~1 s follow-ups. llama.cpp keeps other
+conversations in its host-memory prompt cache, so a follow-up or a switch back
+to an earlier conversation costs under a second until the server restarts or
+the router swaps the resident model.
+
+minerva's router rows carry `ctx-500k` (491520 in / 8192 out, "500k cw"),
+klaus's `ctx-256k` (253952 in / 8192 out, "256k cw"); the `llm.client` picker
+labels say the same. Claude Code
 still assumes 200k for unrecognized ids (`CLAUDE_CODE_MAX_CONTEXT_TOKENS` in
 `llm.client`), so it compacts at ~200k — raise that variable to use the whole window.
 They are pinned on the Wi-Fi VLAN by pfSense static mappings (cn-home
