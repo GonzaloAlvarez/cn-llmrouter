@@ -128,7 +128,8 @@ settings until the operator has tested):
    `edit_file` call meant to delete text came back with `new_string` =
    `</parameter>\n<parameter=path>\nsettings.py`, 8 of 8 on klaus. gear
    localllm 1.6.2 pins **b13171**; on minerva the same call is correct 12 of 12
-   direct and 4 of 4 through the router, on both wire formats. Tried first
+   direct, 4 of 4 through the router on the OpenAI wire and in the one
+   Anthropic-wire check. Tried first
    without installing (`LLAMA_SERVER=<scratch>/llama-server localllm serve`);
    every option the wrapper uses has the same name in both builds.
 3. **Output limit.** Thinking counts against `max_tokens`, and the client
