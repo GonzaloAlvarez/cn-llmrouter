@@ -46,7 +46,7 @@ Any OpenAI- or Anthropic-API client works: `curl https://llmrouter.lab.gn.al/v1/
 | `qwen-local` / `qwen-think` | first local box that is up, in order minerva → klaus → travelblock (LAN), then klaus/travelblock over the tailnet — Qwen4 on the Macs, Qwen3.8 on travelblock | a failing box is cooled down for 2 min; the think rows use the reasoning alias; minerva is 500k cw and klaus 256k cw, so a prompt past 256k only goes to minerva |
 | `qwen-travelblock` (+ `-think`) | that box only (Qwen3.8) | a sleeping box is an error in ~4 s, not a silent reroute |
 | `inkling-klaus` | Inkling 2 Mini (Thinking Machines, Apache 2.0) on klaus — ggml-org `IQ4_NL`, vision + tools, low reasoning effort | klaus's third alias on the same llama-server; one model resident, so the first call swaps the Qwen out (~5 s); best driven from qwen-code, Claude Code works but the model is weak on constraint-heavy prompts |
-| `qwen4-klaus`, `qwen4-minerva` (+ `-think`) | Qwen4-35B-A3B (Alibaba, Apache 2.0; 35B MoE, 3B active, vision + tools, MTP) on that Mac — Unsloth `UD-IQ4_XS`, reasoning off / reasoning effort low. Context window: **minerva 500k cw, klaus 256k cw** | the Macs' first two aliases since 2026-12-07 (Inkling is the third; swap-out caveat); the Qwen4 template accepts effort off/low/high/xhigh — `medium` is a 400 |
+| `qwen4-klaus`, `qwen4-minerva` (+ `-think`) | Qwen4-35B-A3B (Alibaba, Apache 2.0; 35B MoE, 3B active, vision + tools, MTP) on that Mac — Unsloth `UD-IQ4_XS`. klaus: reasoning off / reasoning effort low. **minerva since 2026-12-11: effort low on the plain row, effort high on `-think`, 32k output** (see below). Context window: **minerva 500k cw, klaus 256k cw** | the Macs' first two aliases since 2026-12-07 (Inkling is the third; swap-out caveat); the Qwen4 template accepts effort off/low/high/xhigh — `medium` is a 400 |
 | `qwen-minerva` (+ `-think`) | Qwen3.8-27B (dense 27B, text only) on minerva — Unsloth `UD-Q6_K`, reasoning off / reasoning effort low. Context window: **256k cw** (262144, the model's trained maximum) | back since 2026-12-11 as minerva's 4th/5th aliases to compare against Qwen4 on the same box; per-box rows only, the pools stay on Qwen4; about 5× slower than Qwen4 there (~115 tok/s prompt reading, ~10 tok/s generation); swap-out caveat (22 GB, ~20 s) |
 | `inkling-minerva` | Inkling 2 Mini **Unbound** (nokeepai's abliterated re-cut) on minerva — v2-`Q4_K_M`, vision + tools, low reasoning effort | minerva's third alias; LAN-only box (no tailnet row); uncensored weights vs klaus's stock `inkling-klaus`; same swap-out caveat |
 | `claude-opus`, `claude-sonnet`, `claude-haiku` | AWS Bedrock us-east-2 | Fable is not available on this account (data-retention 400) |
@@ -97,10 +97,61 @@ unchanged; Qwen4 is still slot 1 and loads at startup.
   `<file>.partial`, ran at ~18 MiB/s (20 min for the 22 GB); then
   `shasum -a 256` against the repo's `lfs.oid`, `mv` to the final name, and
   `localllm pull` reports it present.
+
+**2026-12-11: minerva's Qwen4 thinks, runs llama.cpp b13171 and gets 32k of
+output.** Qwen4 felt less accurate, worse at tools and lazier than Qwen3.8.
+Three causes were found and changed on minerva only (klaus keeps the old
+settings until the operator has tested):
+
+1. **Thinking.** The model card's default is thinking at effort `high`; the
+   Macs served `reasoning=off` (plain rows, the pool) and effort `low`
+   (`-think`). With thinking off Qwen4 often answers as if the conversation had
+   just started (reported for every engine in Qwen/Qwen4-35B-A3B discussion
+   #121). Measured with "remember the word X" followed by "what was the word":
+
+   | Setting | Earlier turn used |
+   |---|---|
+   | thinking off (klaus, b13032) | 6-8 of 16 |
+   | effort low (klaus 16, minerva 16 + 8 + 32) | 72 of 72 |
+   | effort high (klaus 16, minerva 16 + 8 + 32) | 70 of 72 |
+
+   minerva now serves `qwen4-35b-a3b-code` with `reasoning-effort=low` and
+   `qwen4-35b-a3b-think` with `reasoning-effort=high`, both with the card's
+   thinking sampling (temp 1.0 / top-p 0.95 / top-k 20, no presence penalty;
+   `model_args` / `model2_args` in `localllm.server`). The plain row still drops
+   a client's `reasoning_effort`, so it is always the light-thinking row; the
+   `-think` row passes it through. The two misses at `high` were the same
+   failure inside the thinking ("there's no prior context"), so thinking makes
+   it rare, not impossible.
+2. **llama.cpp b13032 mangled tool calls with an empty-string argument**
+   (parser fix ggml-org/llama.cpp#33772, merged the day after that build). An
+   `edit_file` call meant to delete text came back with `new_string` =
+   `</parameter>\n<parameter=path>\nsettings.py`, 8 of 8 on klaus. gear
+   localllm 1.6.2 pins **b13171**; on minerva the same call is correct 12 of 12
+   direct and 4 of 4 through the router, on both wire formats. Tried first
+   without installing (`LLAMA_SERVER=<scratch>/llama-server localllm serve`);
+   every option the wrapper uses has the same name in both builds.
+3. **Output limit.** Thinking counts against `max_tokens`, and the client
+   templates capped the local rows at 8192. minerva's two Qwen4 rows are 32768
+   now (OpenCode `limit.output`, qwen-code `max_tokens`; router `ctx-500k` =
+   466944 in / 32768 out). A 17,119-token answer (3,600 numbered lines) came
+   back complete through the router. Claude Code chooses its own output limit;
+   not changed, not measured.
+
+Measured on b13171 (minerva): 512 tok/s prompt reading on a 10.7k-token prompt,
+54 tok/s generation with thinking (75 tok/s on the long plain answer), MTP
+accepted 156 of 268 drafts, 35 GB wired at the 500k window, vision answers,
+Qwen3.8-27B and Inkling 2 Mini Unbound load and answer. On trivial turns effort
+`high` costs about a second more than `low`.
+
+Not changed: the quantization (`UD-IQ4_XS`; long tool jobs are reported to be
+sensitive to it — `UD-Q5_K_XL` at a 256k window would be the experiment on
+minerva), replaying earlier thinking from OpenCode (`interleaved`), and
+`medium` on the `-think` rows, which is still a 400 from the template.
 Since 2026-11-21 klaus also serves `inkling-2-mini` (ggml-org
 `Inkling-2-Mini-IQ4_NL.gguf` + `mmproj-Inkling-2-Mini-Q8_0.gguf`, `spec-type=none`,
 `reasoning-effort=low`, temp 1.0 / top-p 1.0 / top-k 0) behind `inkling-klaus`; the
-Macs run upstream's prebuilt llama.cpp nightly pinned by gear (b12602 then, b13032 since 2026-12-06), not brew's.
+Macs run upstream's prebuilt llama.cpp nightly pinned by gear (b12602 then, b13032 since 2026-12-06; minerva on b13171 since 2026-12-11, klaus still on b13032), not brew's.
 Since 2026-11-23 minerva serves the **Unbound** (abliterated) variant as its third
 alias `inkling-2-mini-unbound` — nokeepai/Inkling-2-Mini-Unbound-GGUF v2-`Q4_K_M`
 re-cut, same shared `mmproj-Inkling-2-Mini-Q8_0.gguf`, same per-alias options —
@@ -161,7 +212,7 @@ conversations in its host-memory prompt cache, so a follow-up or a switch back
 to an earlier conversation costs under a second until the server restarts or
 the router swaps the resident model.
 
-minerva's router rows carry `ctx-500k` (491520 in / 8192 out, "500k cw"),
+minerva's router rows carry `ctx-500k` (466944 in / 32768 out since 2026-12-11, "500k cw"),
 klaus's `ctx-256k` (253952 in / 8192 out, "256k cw"); the `llm.client` picker
 labels say the same. Claude Code
 still assumes 200k for unrecognized ids (`CLAUDE_CODE_MAX_CONTEXT_TOKENS` in
@@ -251,9 +302,15 @@ serving (`E2E_FAST_BOX`), klaus is not (`E2E_SLEEPY_BOX`).
   accepts `off|low|high|xhigh` only; a client that sends `medium` (qwen-code's
   default effort ladder, an OpenCode `reasoningEffort` setting) gets llama-server's
   400 straight back (no cooldown). Pick another level or let the alias default
-  (`low` on the `-think` rows) decide. The non-thinking rows (`qwen4-klaus`,
-  `qwen4-minerva`, and the Qwen4 deployments of `qwen-local`) drop the effort
-  before it reaches the box (`additional_drop_params`), see the next entry.
+  (`low` on klaus's `-think` row, `high` on minerva's) decide. The plain rows
+  (`qwen4-klaus`, `qwen4-minerva`, and the Qwen4 deployments of `qwen-local`)
+  drop the effort before it reaches the box (`additional_drop_params`), see the
+  next entry.
+- **Qwen4 answers as if the conversation had just started, redoes work, or a
+  tool call arrives with `</parameter>` inside an argument**: the box still runs
+  the old settings. Thinking off loses earlier turns and llama.cpp b13032
+  mangles empty-string tool arguments; both are fixed on minerva (2026-12-11
+  section above), klaus still has them. On klaus use `qwen4-klaus-think`.
 - **OpenCode: "No deployments available for selected model … All deployments
   for selected model are in cooldown. Passed model=qwen4-minerva"** (2026-12-09):
   the `-code` alias runs with `reasoning=off`, and the Qwen4 template raises
