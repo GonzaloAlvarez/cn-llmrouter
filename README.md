@@ -47,6 +47,7 @@ Any OpenAI- or Anthropic-API client works: `curl https://llmrouter.lab.gn.al/v1/
 | `qwen-travelblock` (+ `-think`) | that box only (Qwen3.8) | a sleeping box is an error in ~4 s, not a silent reroute |
 | `inkling-klaus` | Inkling 2 Mini (Thinking Machines, Apache 2.0) on klaus — ggml-org `IQ4_NL`, vision + tools, low reasoning effort | klaus's third alias on the same llama-server; one model resident, so the first call swaps the Qwen out (~5 s); best driven from qwen-code, Claude Code works but the model is weak on constraint-heavy prompts |
 | `qwen4-klaus`, `qwen4-minerva` (+ `-think`) | Qwen4-35B-A3B (Alibaba, Apache 2.0; 35B MoE, 3B active, vision + tools, MTP) on that Mac — Unsloth `UD-IQ4_XS`, reasoning off / reasoning effort low. Context window: **minerva 500k cw, klaus 256k cw** | the Macs' first two aliases since 2026-12-07 (Inkling is the third; swap-out caveat); the Qwen4 template accepts effort off/low/high/xhigh — `medium` is a 400 |
+| `qwen-minerva` (+ `-think`) | Qwen3.8-27B (dense 27B, text only) on minerva — Unsloth `UD-Q6_K`, reasoning off / reasoning effort low. Context window: **256k cw** (262144, the model's trained maximum) | back since 2026-12-11 as minerva's 4th/5th aliases to compare against Qwen4 on the same box; per-box rows only, the pools stay on Qwen4; about 5× slower than Qwen4 there (~115 tok/s prompt reading, ~10 tok/s generation); swap-out caveat (22 GB, ~20 s) |
 | `inkling-minerva` | Inkling 2 Mini **Unbound** (nokeepai's abliterated re-cut) on minerva — v2-`Q4_K_M`, vision + tools, low reasoning effort | minerva's third alias; LAN-only box (no tailnet row); uncensored weights vs klaus's stock `inkling-klaus`; same swap-out caveat |
 | `claude-opus`, `claude-sonnet`, `claude-haiku` | AWS Bedrock us-east-2 | Fable is not available on this account (data-retention 400) |
 | `gpt-5.5` | GPT-5.5 on Bedrock (native Chat Completions) | mantle fallback form documented in `config.yaml` |
@@ -59,10 +60,43 @@ minerva serve on demand (`tmux new -s llm 'localllm serve'`), travelblock from
 power-on. Since 2026-12-07 the Macs serve **Qwen4-35B-A3B** as their first two
 aliases (`qwen4-35b-a3b-code` / `-think`, slot 1 loads at startup; minerva at a 500k
 context window, klaus at 256k since 2026-12-09)
-with Inkling 2 Mini as the third; only travelblock still runs the Qwen3.8 pair
+with Inkling 2 Mini as the third; travelblock still runs the Qwen3.8 pair
 (`qwen3.8-27b-code` / `-think`, `UD-Q3_K_XL`). The Macs' Qwen3.8 `UD-Q6_K` files
-(Unsloth Dynamic 3.1, sha256 `6cac55f8…`) were retired from serving that day and
-may still sit on disk.
+(Unsloth Dynamic 3.1, sha256 `6cac55f8…`) were retired from serving that day
+(minerva's was no longer on disk on 2026-12-11 and was downloaded again, see below).
+
+**2026-12-11: Qwen3.8-27B is back on minerva, next to Qwen4**, to tell a Qwen4
+problem from a harness problem by running the same session on both models.
+Slots 4-5 of `localllm.server` (`model4_*` / `model5_*`): the same
+`Qwen3.8-27B-UD-Q6_K.gguf`, aliases `qwen3.8-27b-code` (`reasoning=off`, temp 0.7 /
+top-p 0.8 / top-k 20 / presence-penalty 1.5) and `qwen3.8-27b-think`
+(`reasoning-effort=low`, temp 1.0 / top-p 0.95 / top-k 20), both `ctx-size=262144`
+with the global q8_0/q8_0 KV cache, no projector (text only), behind
+`qwen-minerva` / `qwen-minerva-think`. Qwen4, Inkling and their settings are
+unchanged; Qwen4 is still slot 1 and loads at startup.
+
+- **Why 256k cw and not 500k:** 262144 is this model's trained maximum (GGUF
+  `qwen35.context_length`), and it is a dense model — 16 full-attention layers ×
+  4 KV heads × 256, about 35 KB of 8-bit cache per token of window against
+  Qwen4's 21-24 KB. 262144 costs ~9 GB of cache on top of 22 GB of weights
+  (measured: 29.4 GB resident, 34.6 GB wired system-wide); 500k would need
+  ~17 GB + 22 GB, past what Metal may use on a 48 GB Mac.
+- **Measured on minerva (direct):** first answer 21 s including the swap from
+  Qwen4; a 10,656-token prompt reads at **114 tok/s**; generation **10 tok/s**;
+  a follow-up on the cached prompt answers in ~1 s; tool calls work. Qwen4 on
+  the same box reads at ~500 tok/s and generates at ~60 tok/s, so expect every
+  turn to take about five times as long, and a full 250k window ~37 min to read.
+- **Efforts:** both aliases accept `none|low|medium|high|xhigh`; `minimal` is a
+  400 from the template. The non-thinking row drops the effort in the router,
+  the thinking row passes it through (`none` switches thinking off for a turn).
+- **Download gotcha (2026-12-11):** from minerva the HF CDN served a single
+  connection at 2-4 MiB/s (it starts at ~23 MB/s and decays within a minute; a
+  second connection at another offset was fast at the same time), with HTTP/2
+  and HTTP/1.1 alike, so `localllm pull` showed a 2 h ETA. Eight parallel
+  `curl -r` ranges (each a resumable loop) into part files, appended in order to
+  `<file>.partial`, ran at ~18 MiB/s (20 min for the 22 GB); then
+  `shasum -a 256` against the repo's `lfs.oid`, `mv` to the final name, and
+  `localllm pull` reports it present.
 Since 2026-11-21 klaus also serves `inkling-2-mini` (ggml-org
 `Inkling-2-Mini-IQ4_NL.gguf` + `mmproj-Inkling-2-Mini-Q8_0.gguf`, `spec-type=none`,
 `reasoning-effort=low`, temp 1.0 / top-p 1.0 / top-k 0) behind `inkling-klaus`; the

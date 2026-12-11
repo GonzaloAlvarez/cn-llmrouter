@@ -43,7 +43,8 @@ x-inkling-minerva-lan: &inkling-minerva-lan
 # low; the Qwen4 template accepts off|low|high|xhigh — a request asking for
 # `medium` gets a clean 400 from llama-server). Context window ("cw") per box:
 # minerva 500k cw, klaus 256k cw (see the ctx anchors below). The Qwen3.8
-# pair was retired from the Macs on 2026-12-07 and lives on only on travelblock.
+# pair was retired from the Macs on 2026-12-07; it runs on travelblock and,
+# since 2026-12-11, again on minerva as a comparison pair (anchors below).
 # Same single-resident llama-server as Inkling, so picking it swaps the
 # resident model out.
 # The -code alias is served with reasoning=off, and the Qwen4 template RAISES
@@ -80,6 +81,25 @@ x-qwen4-klaus-ts-think: &qwen4-klaus-ts-think
   model: openai/qwen4-35b-a3b-think
   api_base: os.environ/QWEN_KLAUS_TS_BASE
 
+# Qwen3.8-27B back on minerva (2026-12-11) as its 4th/5th aliases, next to
+# Qwen4, to compare the two models on the same box: Unsloth UD-Q6_K, text only,
+# reasoning off / reasoning-effort low. 256k cw: 262144 is the model's trained
+# maximum (GGUF `context_length`), and a dense 27B costs ~35 KB of 8-bit KV
+# cache per token, so 500k would not fit beside the 22 GB of weights anyway.
+# Per-box rows only — the pools stay on Qwen4.
+# Efforts (measured 2026-12-11): the Qwen3.8 template takes none|low|medium|
+# high|xhigh on both aliases and answers `minimal` with a 400; the -code alias
+# never thinks whatever the effort, so its row drops the effort like the Qwen4
+# non-thinking rows do (one behaviour for every client, `minimal` included).
+x-qwen-minerva-lan-code: &qwen-minerva-lan-code
+  <<: [*qwen-common, *qwen4-code-params]
+  model: openai/qwen3.8-27b-code
+  api_base: os.environ/QWEN_MINERVA_BASE
+x-qwen-minerva-lan-think: &qwen-minerva-lan-think
+  <<: *qwen-common
+  model: openai/qwen3.8-27b-think
+  api_base: os.environ/QWEN_MINERVA_BASE
+
 x-qwen-travelblock-lan-code: &qwen-travelblock-lan-code
   <<: *qwen-common
   model: openai/qwen3.8-27b-code
@@ -98,8 +118,9 @@ x-qwen-travelblock-ts-think: &qwen-travelblock-ts-think
   api_base: os.environ/QWEN_TRAVELBLOCK_TS_BASE
 
 # Context windows as served (localllm.server ctx): Qwen4 500000 on minerva
-# ("500k cw") and 262144 on klaus ("256k cw"), Inkling 65536 (klaus) / 32768
-# (minerva), travelblock 32768. enable_pre_call_checks skips a deployment whose window is
+# ("500k cw") and 262144 on klaus ("256k cw"), Qwen3.8 262144 on minerva
+# ("256k cw"), Inkling 65536 (klaus) / 32768 (minerva), travelblock 32768.
+# enable_pre_call_checks skips a deployment whose window is
 # smaller than the request, so a long Claude Code session leaves the pool
 # for deepseek-flash instead of failing on the box.
 x-ctx-32k: &ctx-32k
@@ -242,6 +263,15 @@ model_list:
   - model_name: qwen4-minerva-think
     litellm_params: { <<: *qwen4-minerva-lan-think, order: 1, cooldown_time: 0 }
     model_info: { <<: *ctx-500k, supports_vision: true, supports_function_calling: true }
+
+  # Qwen3.8-27B on minerva — 256k cw (the model's maximum), text only. Same
+  # llama-server, one model resident: picking it swaps Qwen4 out (22 GB load).
+  - model_name: qwen-minerva
+    litellm_params: { <<: *qwen-minerva-lan-code, order: 1, cooldown_time: 0 }
+    model_info: { <<: *ctx-256k, supports_function_calling: true }
+  - model_name: qwen-minerva-think
+    litellm_params: { <<: *qwen-minerva-lan-think, order: 1, cooldown_time: 0 }
+    model_info: { <<: *ctx-256k, supports_function_calling: true }
 
   # Inkling 2 Mini on klaus (same llama-server, third alias; one model resident
   # at a time, so picking it swaps the Qwen out for ~5 s). Vision-capable.
