@@ -39,21 +39,27 @@ x-inkling-minerva-lan: &inkling-minerva-lan
 
 # Qwen4-35B-A3B (Alibaba, 2026-12-04, Apache-2.0): 35B MoE / 3B active, vision
 # + tools, 1M native context, MTP head. klaus and minerva serve Unsloth's
-# UD-IQ4_XS cut as their first two aliases (reasoning off / reasoning-effort
-# low; the Qwen4 template accepts off|low|high|xhigh — a request asking for
-# `medium` gets a clean 400 from llama-server). Context window ("cw") per box:
+# UD-IQ4_XS cut as their first two aliases. klaus: reasoning off / reasoning
+# effort low. minerva since 2026-12-11: effort low / effort high (the model's
+# default) — with thinking off Qwen4 answers as if the conversation had just
+# started (klaus: an earlier turn used in 6-8 of 16 tries, 16 of 16 with
+# thinking; README). The Qwen4 template accepts off|low|high|xhigh — a request
+# asking for `medium` gets a clean 400 from llama-server. Context window ("cw") per box:
 # minerva 500k cw, klaus 256k cw (see the ctx anchors below). The Qwen3.8
 # pair was retired from the Macs on 2026-12-07; it runs on travelblock and,
 # since 2026-12-11, again on minerva as a comparison pair (anchors below).
 # Same single-resident llama-server as Inkling, so picking it swaps the
 # resident model out.
-# The -code alias is served with reasoning=off, and the Qwen4 template RAISES
-# when a request still carries an effort ("Conflicting thinking settings:
+# The plain rows (the -code alias) keep ONE behaviour whatever the client
+# sends, so the effort is dropped there: klaus serves that alias with
+# reasoning=off, and the Qwen4 template RAISES when a request still carries
+# an effort ("Conflicting thinking settings:
 # enable_thinking=false with reasoning_effort=high" → llama-server 500 →
 # cooldown → "No deployments available"). OpenCode sends one as soon as a
 # variant is saved for the row (2026-12-09, klaus → qwen4-minerva), and other
-# clients can too. These rows are non-thinking by definition, so the effort is
-# dropped here; the -think rows keep it (off|low|high|xhigh).
+# clients can too. On minerva the same alias thinks at effort low: dropping
+# the effort keeps the row at low (and keeps `medium` from being a 400). The
+# -think rows pass the effort through (off|low|high|xhigh).
 x-qwen4-code-params: &qwen4-code-params
   additional_drop_params: ["reasoning_effort"]
 x-qwen4-minerva-lan-code: &qwen4-minerva-lan-code
@@ -130,11 +136,13 @@ x-ctx-64k: &ctx-64k
   max_input_tokens: 65536
   max_output_tokens: 8192
 # 500k cw — minerva (48 GB): Qwen4 at ctx-size 500000 with the q8_0/q8_0 KV
-# cache, ~34 GB wired; measured 2026-12-09 at ~500 tok/s prompt / ~63 tok/s
-# generation, the same as a smaller window on that box.
+# cache, ~35 GB wired; measured 2026-12-09 at ~500 tok/s prompt / ~63 tok/s
+# generation, the same as a smaller window on that box. Both minerva aliases
+# think since 2026-12-11 and thinking counts against the output, so the window
+# is split 466944 in / 32768 out (was 491520 / 8192).
 x-ctx-500k: &ctx-500k
-  max_input_tokens: 491520
-  max_output_tokens: 8192
+  max_input_tokens: 466944
+  max_output_tokens: 32768
 # 256k cw — klaus (36 GB): Qwen4 at ctx-size 262144 with q8_0/q8_0 since
 # 2026-12-09 (28.8 GB wired behind WIRED_LIMIT_MB=31744; ~720 tok/s prompt,
 # ~85 tok/s generation). 500k only fitted there with the q8_0/q4_0 pair, which
@@ -252,7 +260,8 @@ model_list:
     model_info: *ctx-32k
 
   # ── per-box rows (explicit choice; a sleeping box is an error, not a reroute) ──
-  # Qwen4-35B-A3B on minerva (LAN-only box) — 500k cw. minerva has one path, so
+  # Qwen4-35B-A3B on minerva (LAN-only box) — 500k cw. qwen4-minerva thinks at
+  # effort low, qwen4-minerva-think at high (2026-12-11). minerva has one path, so
   # its per-box rows are single deployments: a cooldown has nothing to fall over
   # to and only turns one error into 120 s of "No deployments available" (the
   # gemini-hydrogen footgun). cooldown_time 0 = the box's own answer, or its
