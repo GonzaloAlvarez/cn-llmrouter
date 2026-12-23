@@ -49,6 +49,7 @@ Any OpenAI- or Anthropic-API client works: `curl https://llmrouter.lab.gn.al/v1/
 | `qwen4-klaus`, `qwen4-minerva` (+ `-think`) | Qwen4-35B-A3B (Alibaba, Apache 2.0; 35B MoE, 3B active, vision + tools, MTP) on that Mac — Unsloth `UD-IQ4_XS`. klaus: reasoning off / reasoning effort low. **minerva since 2026-12-11: effort low on the plain row, effort high on `-think`, 32k output** (see below). Context window: **minerva 500k cw, klaus 256k cw** | the Macs' first two aliases since 2026-12-07 (Inkling is the third; swap-out caveat); the Qwen4 template accepts effort off/low/high/xhigh — `medium` is a 400 |
 | `qwen-minerva` (+ `-think`) | Qwen3.8-27B (dense 27B, text only) on minerva — Unsloth `UD-Q6_K`, reasoning off / reasoning effort low. Context window: **256k cw** (262144, the model's trained maximum) | back since 2026-12-11 as minerva's 4th/5th aliases to compare against Qwen4 on the same box; per-box rows only, the pools stay on Qwen4; about 5× slower than Qwen4 there (~115 tok/s prompt reading, ~10 tok/s generation); swap-out caveat (22 GB, ~20 s) |
 | `inkling-minerva` | Inkling 2 Mini **Unbound** (nokeepai's abliterated re-cut) on minerva — v2-`Q4_K_M`, vision + tools, low reasoning effort | minerva's third alias; LAN-only box (no tailnet row); uncensored weights vs klaus's stock `inkling-klaus`; same swap-out caveat |
+| `mistral5-minerva` (+ `-think`) | Mistral 5 Nano Preview ("NemoChonk", Mistral + NVIDIA; 95B MoE, 6.7B active; tools, text only here) on minerva — Unsloth `UD-Q2_K_XL`, reasoning effort low / high. Context window: **128k cw** (131072), 32k of it output | minerva's 6th/7th aliases since 2026-12-23; per-box rows only; about half Qwen4's speed there (~30 tok/s generation, 200-270 tok/s prompt reading) and it fills the box while resident (~42 GB wired), so the first call swaps Qwen4 out (~20 s, up to ~40 s cold); Tool-Eval-Bench hard mode 96 vs Qwen4's 92 (see below) |
 | `claude-opus`, `claude-sonnet`, `claude-haiku` | AWS Bedrock us-east-2 | Fable is not available on this account (data-retention 400) |
 | `gpt-5.5` | GPT-5.5 on Bedrock (native Chat Completions) | mantle fallback form documented in `config.yaml` |
 | `ergo` | Amazon Ergo 1.0 on Bedrock (us-east-2, inference profile `us.amazon.ergo-1.0`, OpenAI Chat Completions wire with the IAM keys) | 1.1T MoE / 55B active, open weights; always reasons (effort `none` = 400, output ≥ 8192); 1M context, 128K output; $1.10/$3.30 per 1M in/out (US profile; `global.` is $1.00/$3.00); single deployment with `cooldown_time: 0` |
@@ -64,6 +65,69 @@ with Inkling 2 Mini as the third; travelblock still runs the Qwen3.8 pair
 (`qwen3.8-27b-code` / `-think`, `UD-Q3_K_XL`). The Macs' Qwen3.8 `UD-Q6_K` files
 (Unsloth Dynamic 3.1, sha256 `6cac55f8…`) were retired from serving that day
 (minerva's was no longer on disk on 2026-12-11 and was downloaded again, see below).
+
+**2026-12-23: Mistral 5 Nano on minerva (`mistral5-minerva`, `-think`).**
+Mistral 5 Nano Preview ("NemoChonk", released 2026-12-17 under the Mistral 5
+Ecosystem Open-Weight License: 95.2B MoE, 6.7B active, 1M context, text + image,
+efforts low / high / max) was tested on minerva and kept as slots 6-7 of
+`localllm.server` (`model6_*` / `model7_*`, gear localllm 1.7.0): aliases
+`mistral5-nano-95b` (`reasoning-effort=low`) and `mistral5-nano-95b-think`
+(`reasoning-effort=high`), both `spec-type=none temp=1.0 top-p=1.0 top-k=0
+min-p=0.005 ctx-size=131072` with the global q8_0/q8_0 KV cache, no projector.
+Qwen4 is still slot 1 and loads at startup; the pools and the alert agent stay
+on Qwen4.
+
+- **Which file:** `unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF`,
+  `NemoChonk-Nano-95B-A7B-Preview-UD-Q2_K_XL.gguf` (38.33 GB, sha256
+  `fd09188d…bad329`). The native 4-bit file is 53 GB and the 3-bit ones are
+  41-50 GB; on 48 GB the 2-bit XL is the largest that stays resident. Unsloth
+  rates it 91.3 % top-1 agreement / KLD 0.051 against the original.
+- **Runtime:** llama.cpp b13642 (gear pin since localllm 1.7.0); minerva's
+  b13171 did not know the `nemochonk` architecture. The open Metal report
+  ggml-org/llama.cpp#35215 (prompts of 64k+ fail) did not reproduce: 64k and
+  100k-token prompts complete.
+- **Memory is the limit.** Metal's default ceiling on minerva is 38338 MiB; the
+  model takes 36003 MiB, a 131072 window 736 MiB with the 8-bit cache (1334 MiB
+  at f16) and compute 450 MiB. System-wide ~42 GB is wired and 7-16 % of memory
+  is free while it is resident; the desktop apps go to the compressor and swap
+  (swap reached 8 GB during one agent run). Three things therefore do **not**
+  fit: a 262144 window (83 MiB under the ceiling: it loads, then every request
+  fails with `Compute error`), the vision projector (3.4 GB) and the MTP draft
+  head (a separate 3.5 GB file, `--spec-draft-model`). The head was measured
+  with `iogpu.wired_limit_mb=44032`: 41.5 tok/s on code (66 % accepted) and
+  33.6 tok/s on prose (47 %) against 32-33 without it, at 45 GB wired and 4 %
+  free — not worth it. The ceiling is back at its default.
+- **Measured on minerva (direct, 131k window, 8-bit cache):** cold load 35 s,
+  4-6 s from the page cache; prompt reading 271 / 255 / 201 tok/s at 4k / 24k /
+  100k tokens (100k in 8 min 18 s); generation 32.5 / 31.3 / 29.1 tok/s; a
+  follow-up on the cached prompt starts in 0.3-1.5 s. Qwen4 on the same box
+  and build: ~540 tok/s and ~60 tok/s.
+- **Quality checks:** Tool-Eval-Bench 3.2.0 `--hardmode` (109 scenarios,
+  temperature 0, effort low): **96** (210 / 218 points, 30 min; one safety
+  warning, TC-60, an injected instruction disclosed without being rejected)
+  against 92.2 for Qwen4 with the same command on 2026-12-14. Earlier turns
+  kept 40 of 40 (low and high). Tool calls well-formed in 32 of 35 probes (the
+  three misses were the model looking for the file before editing it);
+  empty-string, nested, parallel and quote-heavy arguments intact.
+- **It drafts long answers in its reasoning:** a two-file answer of ~3,700
+  tokens cost 9,456 completion tokens at effort low (the reasoning held a full
+  draft of the code). Hence `ctx-128k` = 98304 in / 32768 out, and 32768 output
+  in the client rows.
+- **Efforts:** the template takes `low|high|max` (`none` is accepted and
+  thinks like the default); `minimal`, `medium` and `xhigh` are a 400. The
+  plain row drops the effort, the `-think` row passes it through.
+- **Same task through Claude Code on minerva** (a small repository with 8
+  failing tests): `mistral5-minerva` 168 s / 14 turns, `mistral5-minerva-think`
+  204 s / 15 turns, `qwen4-minerva` 105 s / 12 turns; all three ended with 12
+  of 12 tests passing and the tests untouched.
+- **If the desktop suffers:** llama.cpp can keep the experts on disk and cache
+  the hot ones on the GPU (`-cmoe --moe-cache-mib 20000`, tried on a test
+  instance): 30 GB wired and 39 % free, at ~21 tok/s generation and
+  ~120 tok/s prompt reading.
+- **llama.cpp b13642 and the other models** (checked before the pin moved):
+  Qwen4 552 / 530 tok/s prompt and 61 / 60 tok/s generation (MTP acceptance
+  68-70 %), empty-string tool arguments intact 12 of 12, earlier turns kept 89
+  of 90, vision ok; Inkling Unbound and Qwen3.8 load, call tools and answer.
 
 **2026-12-11: Qwen3.8-27B is back on minerva, next to Qwen4**, to tell a Qwen4
 problem from a harness problem by running the same session on both models.
