@@ -106,6 +106,26 @@ x-qwen-minerva-lan-think: &qwen-minerva-lan-think
   model: openai/qwen3.8-27b-think
   api_base: os.environ/QWEN_MINERVA_BASE
 
+# Mistral 5 Nano Preview ("NemoChonk"; Mistral + NVIDIA, 2026-12-17, Mistral 5
+# Ecosystem Open-Weight License): 95B MoE / 6.7B active, tools. minerva's
+# 6th/7th aliases since 2026-12-23: Unsloth UD-Q2_K_XL (38.3 GB — the native
+# 4-bit file is 53 GB and does not fit 48 GB), text only and without the MTP
+# draft head (neither the 3.4 GB projector nor the 3.5 GB head fits beside
+# the weights under Metal's ceiling). About half Qwen4's speed on that box
+# (~30 tok/s generation, 200-270 tok/s prompt reading).
+# Efforts: the template takes low|high|max and answers anything else with a
+# 400. The plain row drops the effort and stays at its alias default (low);
+# the -think row (alias default high) passes it through.
+# Per-box rows only — the pools stay on Qwen4.
+x-mistral5-minerva-lan: &mistral5-minerva-lan
+  <<: [*qwen-common, *qwen4-code-params]
+  model: openai/mistral5-nano-95b
+  api_base: os.environ/QWEN_MINERVA_BASE
+x-mistral5-minerva-lan-think: &mistral5-minerva-lan-think
+  <<: *qwen-common
+  model: openai/mistral5-nano-95b-think
+  api_base: os.environ/QWEN_MINERVA_BASE
+
 x-qwen-travelblock-lan-code: &qwen-travelblock-lan-code
   <<: *qwen-common
   model: openai/qwen3.8-27b-code
@@ -125,7 +145,8 @@ x-qwen-travelblock-ts-think: &qwen-travelblock-ts-think
 
 # Context windows as served (localllm.server ctx): Qwen4 500000 on minerva
 # ("500k cw") and 262144 on klaus ("256k cw"), Qwen3.8 262144 on minerva
-# ("256k cw"), Inkling 65536 (klaus) / 32768 (minerva), travelblock 32768.
+# ("256k cw"), Mistral 5 Nano 131072 on minerva ("128k cw"), Inkling 65536
+# (klaus) / 32768 (minerva), travelblock 32768.
 # enable_pre_call_checks skips a deployment whose window is
 # smaller than the request, so a long Claude Code session leaves the pool
 # for deepseek-flash instead of failing on the box.
@@ -135,6 +156,14 @@ x-ctx-32k: &ctx-32k
 x-ctx-64k: &ctx-64k
   max_input_tokens: 65536
   max_output_tokens: 8192
+# 128k cw — Mistral 5 Nano on minerva (48 GB): ctx-size 131072 with the
+# q8_0/q8_0 KV cache leaves ~1.1 GB under Metal's default ceiling beside the
+# 36 GB of weights; 262144 loads and then fails every request with a Metal
+# memory error. The model drafts a long answer in its reasoning before writing
+# it (a 3,700-token answer cost 9,456 tokens), so 32768 of the window is output.
+x-ctx-128k: &ctx-128k
+  max_input_tokens: 98304
+  max_output_tokens: 32768
 # 500k cw — minerva (48 GB): Qwen4 at ctx-size 500000 with the q8_0/q8_0 KV
 # cache, ~35 GB wired; measured 2026-12-09 at ~500 tok/s prompt / ~63 tok/s
 # generation, the same as a smaller window on that box. Both minerva aliases
@@ -297,6 +326,17 @@ model_list:
   - model_name: inkling-minerva
     litellm_params: { <<: *inkling-minerva-lan, order: 1, cooldown_time: 0 }
     model_info: { <<: *ctx-32k, supports_vision: true, supports_function_calling: true }
+
+  # Mistral 5 Nano on minerva (sixth/seventh alias of the same llama-server;
+  # LAN-only box) — 128k cw, tools, text only. One model resident at a time and
+  # this one fills the box (~42 GB wired): the first call swaps Qwen4 out and
+  # takes up to ~40 s when the file is not in the page cache.
+  - model_name: mistral5-minerva
+    litellm_params: { <<: *mistral5-minerva-lan, order: 1, cooldown_time: 0 }
+    model_info: { <<: *ctx-128k, supports_function_calling: true }
+  - model_name: mistral5-minerva-think
+    litellm_params: { <<: *mistral5-minerva-lan-think, order: 1, cooldown_time: 0 }
+    model_info: { <<: *ctx-128k, supports_function_calling: true }
 
   # Qwen4-35B-A3B on klaus (LAN + tailnet) — 256k cw.
   - model_name: qwen4-klaus
